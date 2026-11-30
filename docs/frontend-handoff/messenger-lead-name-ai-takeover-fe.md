@@ -299,6 +299,42 @@ On `staff_chat_active`, set local state: `isAiActive = false`, `isStaffChatActiv
 
 ---
 
+## Lead detail view (Admin & Sales)
+
+`GET /api/admin/leads/:leadId/detail` and `GET /api/sales/leads/:leadId/detail` now include:
+
+| Field | Use |
+|-------|-----|
+| `customer.firstName` / `customer.lastName` | Pre-fill **Edit name** (Messenger often blank last name) |
+| `chatControl.isAiActive` | Sam still replying when `true` |
+| `chatControl.canTakeOverFromAi` | Show **Take over from Sam** when `true` |
+| `chatControl.isStaffChatActive` | After takeover — show “You’re handling this chat” |
+| `chatControl.channel` | `"facebook"` \| `"website"` — header chip |
+| `lead.leadScoring.temperature` | After takeover, expect `"hot"` if default `ai-takeover` body |
+
+**Example `chatControl` on detail:**
+
+```json
+{
+  "isChatEnded": false,
+  "isStaffChatActive": false,
+  "isHandedToSales": false,
+  "isAiActive": true,
+  "canTakeOverFromAi": true,
+  "canEditCustomerName": true,
+  "channel": "facebook"
+}
+```
+
+| Action | API |
+|--------|-----|
+| Save name | `PUT …/leads/:leadId/customer-name` |
+| Take over + hot | `PUT …/leads/:leadId/ai-takeover` with `{}` |
+
+Hide **Take over** when `canTakeOverFromAi === false` (already taken, handed to sales, or chat ended).
+
+---
+
 ## Suggested UI flows
 
 ### Messenger name missing

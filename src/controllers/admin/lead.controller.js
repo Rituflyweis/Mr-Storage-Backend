@@ -48,6 +48,7 @@ const { formatLeadNotes, appendLeadNote, updateLeadNote, deleteLeadNote } = requ
 const { exportLeadsToExcelAndS3 } = require('../../services/leadExport.service')
 const { enrichLeadDocument, withProjectIdFields } = require('../../utils/leadProjectId')
 const { leadSourceFields } = require('../../utils/leadSource')
+const { buildLeadDetailChatControl } = require('../../services/chat/chatLifecycle.service')
 const leadAds = require('../../services/facebook/leadAds.service')
 const { notifyStaffUser } = require('../../utils/staffRequestNotifications.util')
 const {
@@ -642,7 +643,9 @@ exports.getLeadDetail = asyncHandler(async (req, res) => {
     customer, quotations, auditLogs, activityLogs, followUps,
     invoices, buildings, budget, recentMessages,
   ] = await Promise.all([
-    Customer.findById(lead.customerId).select('_id customerId firstName email phone company location').lean(),
+    Customer.findById(lead.customerId)
+      .select('_id customerId firstName lastName email phone company location facebookPsid')
+      .lean(),
     Quotation.find({ leadId }).sort({ versionNumber: -1, createdAt: -1 }).lean(),
     AuditLog.find({ leadId, type: { $ne: 'activity' } }).sort({ createdAt: -1 }).lean(),
     AuditLog.find({ leadId, type: 'activity' }).sort({ createdAt: -1 }).lean(),
@@ -681,6 +684,7 @@ exports.getLeadDetail = asyncHandler(async (req, res) => {
 
   return success(res, {
     lead: enrichLeadDocument(lead),
+    chatControl: buildLeadDetailChatControl(lead, customer),
     lifecycle: {
       status: lead.lifecycleStatus || '',
       history: Array.isArray(lead.lifecycleHistory) ? lead.lifecycleHistory : [],

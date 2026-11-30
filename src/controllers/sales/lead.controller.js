@@ -33,6 +33,7 @@ const {
 const { setLeadLifecycleStage } = require('../../utils/leadLifecycle.util')
 const { enrichLeadDocument, withProjectIdFields } = require('../../utils/leadProjectId')
 const { leadSourceFields } = require('../../utils/leadSource')
+const { buildLeadDetailChatControl } = require('../../services/chat/chatLifecycle.service')
 const {
   normalizeBusinessUnit,
   businessUnitFields,
@@ -400,7 +401,7 @@ exports.getLeadDetail = asyncHandler(async (req, res) => {
     recentMessages,
   ] = await Promise.all([
     Customer.findById(lead.customerId)
-      .select('_id customerId firstName email phone company location')
+      .select('_id customerId firstName lastName email phone company location facebookPsid')
       .lean(),
 
     Quotation.find({ leadId })
@@ -496,6 +497,7 @@ exports.getLeadDetail = asyncHandler(async (req, res) => {
 
   return success(res, {
     lead: enrichedLead,
+    chatControl: buildLeadDetailChatControl(lead, customer),
     customer,
     rfq: {
       aiQuoteData: lead.aiQuoteData,

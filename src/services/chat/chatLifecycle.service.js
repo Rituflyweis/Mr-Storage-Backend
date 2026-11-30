@@ -4,6 +4,26 @@ const leadListSocket = require('../leadListSocket.service')
 const { setLeadTemperatureManual } = require('../../utils/leadTemperature')
 const { AUDIT_ACTIONS } = require('../../config/constants')
 
+/** Lead detail + Open Chat — drive “Take over from Sam” and AI badges. */
+const buildLeadDetailChatControl = (lead, customer) => {
+  const isChatEnded = Boolean(lead?.isChatEnded)
+  const isStaffChatActive = Boolean(lead?.isStaffChatActive)
+  const isHandedToSales = Boolean(lead?.isHandedToSales)
+  const isAiActive = !isChatEnded && !isStaffChatActive && !isHandedToSales
+  const channel =
+    lead?.source === 'messenger' || customer?.facebookPsid ? 'facebook' : 'website'
+
+  return {
+    isChatEnded,
+    isStaffChatActive,
+    isHandedToSales,
+    isAiActive,
+    canTakeOverFromAi: isAiActive,
+    canEditCustomerName: !isChatEnded,
+    channel,
+  }
+}
+
 const formatChatStatus = (lead) => {
   const isChatEnded = Boolean(lead?.isChatEnded)
   const isStaffChatActive = Boolean(lead?.isStaffChatActive)
@@ -193,6 +213,7 @@ const reopenChat = async (leadId, userId) => {
 }
 
 module.exports = {
+  buildLeadDetailChatControl,
   formatChatStatus,
   getChatStatusByLeadId,
   isLeadChatEnded,
