@@ -95,6 +95,8 @@ Meta only returns `first_name` / `last_name` for **customers who are not app tes
 
 Until that is approved, only people with a **role on the Meta app** (admin / developer / tester) usually get a profile name from Graph; everyone else needs to type their name in chat.
 
+Client step-by-step for Business verification: **[client-meta-business-verification.md](./client-meta-business-verification.md)**  
+
 Full checklist (screens + token test): **[meta-messenger-user-profile-access.md](./meta-messenger-user-profile-access.md)**
 
 ---

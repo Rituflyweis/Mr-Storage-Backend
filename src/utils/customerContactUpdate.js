@@ -8,6 +8,35 @@ const Customer = require("../models/Customer");
  * A duplicate email is rejected.
  * Returns { error } or { changed }.
  */
+/**
+ * Update customer first / last name on lead or customer edit.
+ * firstName cannot be empty when sent; lastName may be cleared with "".
+ */
+const applyCustomerNameUpdate = (customer, body = {}) => {
+  const { firstName, lastName } = body
+  if (firstName === undefined && lastName === undefined) {
+    return { changed: false }
+  }
+
+  let changed = false
+  if (firstName !== undefined) {
+    const trimmed = String(firstName).trim()
+    if (!trimmed) return { error: 'firstName cannot be empty' }
+    if (customer.firstName !== trimmed) {
+      customer.firstName = trimmed
+      changed = true
+    }
+  }
+  if (lastName !== undefined) {
+    const trimmed = String(lastName).trim()
+    if (String(customer.lastName || '') !== trimmed) {
+      customer.lastName = trimmed
+      changed = true
+    }
+  }
+  return { changed }
+}
+
 const applyCustomerContactUpdate = async (customer, body = {}) => {
   const { email, phone, countryCode } = body;
   if (email === undefined && phone === undefined && countryCode === undefined) {
@@ -111,6 +140,7 @@ const saveManualContactOnCustomer = async (customer, body = {}) => {
 };
 
 module.exports = {
+  applyCustomerNameUpdate,
   applyCustomerContactUpdate,
   buildManualCustomerContact,
   saveManualContactOnCustomer,

@@ -18,7 +18,7 @@ Optional if the lookup still fails after approval: confirm **pages_manage_metada
 
 ## Before you submit
 
-1. **Business verification** — [business.facebook.com](https://business.facebook.com) → **Security Center** → verify the portfolio that owns the Page.  
+1. **Business verification** — [business.facebook.com](https://business.facebook.com) → **Security Center** → verify the portfolio that owns the Page. **Client guide:** [client-meta-business-verification.md](./client-meta-business-verification.md).  
    Profile access often stays **Verification required** until this is **Completed**.
 
 2. **Page token on server** — `FACEBOOK_PAGE_ACCESS_TOKEN` must be the **Page** token from **Messenger → Settings** (regenerate after review if unsure).

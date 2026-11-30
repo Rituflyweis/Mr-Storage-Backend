@@ -199,7 +199,20 @@ A blank box does **not** delete an email or phone. To change a value, send the n
 }
 ```
 
-`customer` is included when the body contained `email`, `phone`, or `countryCode`.
+`customer` is included when the body contained `firstName`, `lastName`, `email`, `phone`, or `countryCode`.
+
+Optional name fields on the same request:
+
+```json
+{
+  "projectName": "80x100 PEMB",
+  "firstName": "Jane",
+  "lastName": "Smith",
+  "email": "jane@example.com"
+}
+```
+
+`firstName` cannot be empty when sent. `lastName` may be `""` to clear.
 
 ### Customer edit
 

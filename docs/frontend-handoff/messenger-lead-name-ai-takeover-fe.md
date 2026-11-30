@@ -164,7 +164,8 @@ At least one of `firstName`, `lastName`, `email`, `phone` must be sent.
 }
 ```
 
-Prefer **`PUT …/leads/:leadId/customer-name`** in Open Chat so you do not need to resolve `customerId` from the thread.
+**Open Chat:** `PUT …/leads/:leadId/customer-name` (name only).  
+**Lead edit form:** same names via `PUT …/leads/:leadId` with `firstName` / `lastName` alongside project fields (admin + sales).
 
 ---
 
