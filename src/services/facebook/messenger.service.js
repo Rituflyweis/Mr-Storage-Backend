@@ -10,6 +10,12 @@ const auditService = require('../audit.service')
 const leadListSocket = require('../leadListSocket.service')
 const customerPresence = require('../socket/customerPresence.service')
 const generateCustomerId = require('../../utils/generateCustomerId')
+const {
+  customerNeedsMessengerContact,
+  isPlaceholderContactName,
+  messengerMissingContactFields,
+} = require('../../utils/inboundContact.util')
+const messengerContactFlow = require('./messengerContactFlow.service')
 const { syncLeadBuildings } = require('../leadBuilding.service')
 const {
   isRequirementsGatheredFromChat,
@@ -124,30 +130,125 @@ const sendText = async (psid, text) => {
   }
 }
 
-const fetchProfile = async (psid) => {
+const MESSENGER_CHAT_SENDER_LABEL = 'Customer'
+
+const splitDisplayName = (full) => {
+  const s = String(full || '').trim()
+  if (!s) return { firstName: '', lastName: '' }
+  const parts = s.split(/\s+/).filter(Boolean)
+  if (parts.length === 1) return { firstName: parts[0], lastName: '' }
+  return { firstName: parts[0], lastName: parts.slice(1).join(' ') }
+}
+
+const normalizeProfilePayload = (json) => {
+  if (!json || typeof json !== 'object') return null
+  let firstName = String(json.first_name || '').trim()
+  let lastName = String(json.last_name || '').trim()
+  if (!firstName && json.name) {
+    const split = splitDisplayName(json.name)
+    firstName = split.firstName
+    lastName = lastName || split.lastName
+  }
+  if (!firstName && json.from?.name) {
+    const split = splitDisplayName(json.from.name)
+    firstName = split.firstName
+    lastName = lastName || split.lastName
+  }
+  if (!firstName || isPlaceholderContactName(firstName)) return null
+  return { firstName, lastName, profilePic: json.profile_pic || null }
+}
+
+const logGraphProfileFailure = (label, status, bodyText) => {
+  let hint = ''
+  try {
+    const err = JSON.parse(bodyText)?.error
+    if (err?.code === 100 && Number(err?.error_subcode) === 33) {
+      hint =
+        ' Enable Advanced Access for pages_messaging and Business Asset User Profile Access (+ business verification). See docs/meta-messenger-user-profile-access.md'
+    }
+  } catch {
+    /* ignore */
+  }
+  console.warn(`[Messenger] ${label}:`, status, String(bodyText || '').slice(0, 280), hint)
+}
+
+const graphGet = async (path, fields) => {
   const token = env.FACEBOOK_PAGE_ACCESS_TOKEN
   if (!token) return null
+  const url = `${graphUrl(path)}?fields=${encodeURIComponent(fields)}`
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+  const bodyText = await response.text()
+  if (!response.ok) {
+    return { ok: false, status: response.status, bodyText }
+  }
   try {
-    const url = `${graphUrl(`/${encodeURIComponent(psid)}`)}?fields=first_name,last_name`
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
-    if (!response.ok) return null
-    return await response.json()
+    return { ok: true, data: JSON.parse(bodyText) }
+  } catch {
+    return { ok: false, status: response.status, bodyText }
+  }
+}
+
+const fetchProfileByPsid = async (psid) => {
+  if (!psid) return null
+  try {
+    const result = await graphGet(`/${encodeURIComponent(psid)}`, 'first_name,last_name,name,profile_pic')
+    if (!result?.ok) {
+      logGraphProfileFailure('profile lookup (PSID)', result?.status, result?.bodyText)
+      return null
+    }
+    return normalizeProfilePayload(result.data)
   } catch (err) {
-    console.warn('[Messenger] profile lookup failed:', err.message)
+    console.warn('[Messenger] profile lookup (PSID) failed:', err.message)
     return null
   }
+}
+
+/** Message node sometimes exposes from.name when PSID profile is blocked (same App Review). */
+const fetchProfileByMessageMid = async (mid) => {
+  if (!mid) return null
+  try {
+    const result = await graphGet(`/${encodeURIComponent(mid)}`, 'from{id,name}')
+    if (!result?.ok) {
+      logGraphProfileFailure('profile lookup (message)', result?.status, result?.bodyText)
+      return null
+    }
+    return normalizeProfilePayload(result.data)
+  } catch (err) {
+    console.warn('[Messenger] profile lookup (message) failed:', err.message)
+    return null
+  }
+}
+
+const resolveMessengerSenderProfile = async (psid, messageMid = '') => {
+  const fromPsid = await fetchProfileByPsid(psid)
+  if (fromPsid) return fromPsid
+  return fetchProfileByMessageMid(messageMid)
+}
+
+/** Retry Graph name when CRM still has a placeholder name (works after App Review). */
+const refreshMessengerProfileName = async (customer, psid, messageMid = '') => {
+  if (!customer || !psid || !isPlaceholderContactName(customer.firstName)) {
+    return customer
+  }
+  const profile = await resolveMessengerSenderProfile(psid, messageMid)
+  if (!profile?.firstName) return customer
+
+  customer.firstName = profile.firstName
+  if (profile.lastName) customer.lastName = profile.lastName
+  await customer.save()
+  return customer
 }
 
 const ensureCustomerAndLead = async (psid) => {
   let customer = await Customer.findOne({ facebookPsid: psid })
   let createdCustomer = false
   if (!customer) {
-    const profile = await fetchProfile(psid)
+    const profile = await fetchProfileByPsid(psid)
     const customerId = await generateCustomerId()
     customer = await Customer.create({
       customerId,
-      firstName: String(profile?.first_name || 'Facebook').trim() || 'Facebook',
-      lastName: String(profile?.last_name || '').trim(),
+      firstName: profile?.firstName || '',
+      lastName: profile?.lastName || '',
       source: 'messenger',
       facebookPsid: psid,
     })
@@ -197,7 +298,10 @@ const saveMessage = async ({ lead, customer, senderType, content, facebookMid })
     content,
     origin: 'messenger',
     ...(facebookMid ? { facebookMid } : {}),
-    senderName: senderType === 'customer' ? customer.firstName || 'Facebook' : 'Sam',
+    senderName:
+      senderType === 'customer'
+        ? String(customer.firstName || '').trim() || MESSENGER_CHAT_SENDER_LABEL
+        : 'Sam',
   })
   if (global.io) {
     const payload = {
@@ -238,11 +342,23 @@ const handleIncoming = async (event) => {
     if (duplicate) return
   }
 
-  const { customer, lead } = await ensureCustomerAndLead(psid)
+  let { customer, lead } = await ensureCustomerAndLead(psid)
+  customer = await Customer.findById(customer._id)
+  customer = await refreshMessengerProfileName(customer, psid, mid)
   await customerPresence.markMessengerActive(customer._id, lead._id).catch((err) => {
     console.warn('[Messenger] presence:', err.message)
   })
   await saveMessage({ lead, customer, senderType: 'customer', content: text, facebookMid: mid || null })
+
+  const pendingConfirm = await messengerContactFlow.handlePendingConfirmation(customer, text)
+  if (pendingConfirm.handled) {
+    if (pendingConfirm.customer) customer = pendingConfirm.customer
+    await saveMessage({ lead, customer, senderType: 'ai', content: pendingConfirm.reply })
+    await withMessengerTyping(psid, async () => {
+      await sendText(psid, pendingConfirm.reply)
+    })
+    return
+  }
 
   if (lead.isChatEnded) return
   if (lead.isHandedToSales || lead.isStaffChatActive) {
@@ -264,16 +380,49 @@ const handleIncoming = async (event) => {
   let quoteReadyData
   let chatMeta
   let aiSent = false
+  const needsContact = customerNeedsMessengerContact(customer)
   await withMessengerTyping(psid, async () => {
     const out = await chatService.chat(history, {
       customer,
       currentConversationSummary: lead.aiContextSummary || '',
       messengerMode: true,
+      needsContactDetails: needsContact,
       projectLead: lead,
     })
+    if (out.contactUpdate || needsContact) {
+      const applied = await messengerContactFlow.applyMessengerContactFromTurn(
+        customer._id,
+        out.contactUpdate,
+        text,
+      )
+      if (applied.customer) customer = applied.customer
+      if (applied.confirmReply) {
+        quoteReadyData = null
+        chatMeta = { requirementsGathered: false, isQuoteReady: false }
+        visible = applied.confirmReply
+        const fresh = await Lead.findById(lead._id).select('isStaffChatActive isHandedToSales').lean()
+        if (fresh?.isStaffChatActive || fresh?.isHandedToSales) return
+        await saveMessage({ lead, customer, senderType: 'ai', content: visible })
+        await sendText(psid, visible)
+        aiSent = true
+        return
+      }
+    }
     quoteReadyData = out.quoteReadyData
     chatMeta = out.chatMeta
-    visible = String(out.text || '').trim() || 'Could you tell me a bit more about the building you have in mind?'
+    if (customerNeedsMessengerContact(customer)) {
+      chatMeta = { requirementsGathered: false, isQuoteReady: false }
+      quoteReadyData = null
+    }
+    const missing = messengerMissingContactFields(customer)
+    const fallbackByField = {
+      name: 'Thanks for messaging Steel Building Depot. What is your full name?',
+      email: 'Thanks! What is the best email to reach you?',
+      phone:
+        'Got it. What is the best phone number to reach you? Include your country code (e.g. +1 for US, +91 for India).',
+    }
+    visible = String(out.text || '').trim() || fallbackByField[missing[0]] ||
+      'Could you tell me a bit more about the building you have in mind?'
 
     const fresh = await Lead.findById(lead._id).select('isStaffChatActive isHandedToSales').lean()
     if (fresh?.isStaffChatActive || fresh?.isHandedToSales) return
@@ -288,7 +437,14 @@ const handleIncoming = async (event) => {
     .sort({ createdAt: 1 })
     .select('senderType content createdAt')
     .lean()
-  const scored = await scoringService.updateLeadScore(lead._id, messagesAfterAi, customer.firstName || '')
+  const refreshedCustomer = await Customer.findById(customer._id)
+    .select('firstName lastName email phone')
+    .lean()
+  const scored = await scoringService.updateLeadScore(
+    lead._id,
+    messagesAfterAi,
+    refreshedCustomer?.firstName || customer.firstName || '',
+  )
   const scoreData = scored?.scoreData
   if (scoreData) {
     await syncLeadProjectFieldsFromScore(lead._id, scoreData)
@@ -328,4 +484,6 @@ module.exports = {
   sendTypingOn,
   sendTypingOff,
   withMessengerTyping,
+  resolveMessengerSenderProfile,
+  fetchProfileByPsid,
 }

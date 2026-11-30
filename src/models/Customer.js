@@ -36,6 +36,13 @@ const CustomerSchema = new mongoose.Schema(
     source:            { type: String, enum: LEAD_SOURCES, default: 'chat' },
     /** Facebook Page-scoped id. Omitted unless the lead actually came from Messenger. */
     facebookPsid:      { type: String, trim: true },
+    /** Awaiting YES/NO before persisting email or phone from Messenger. */
+    messengerContactDraft: {
+      field:      { type: String, enum: ['email', 'phone'] },
+      value:      { type: String, trim: true },
+      countryCode:{ type: String, trim: true, default: '+1' },
+      askedAt:    { type: Date },
+    },
     /** Set when they reply STOP. Outbound calls and follow-up texts are skipped. */
     voiceOptOut:       { type: Boolean, default: false },
     /** Set when sales creates customer via POST /api/sales/customers/basic (no lead yet). */

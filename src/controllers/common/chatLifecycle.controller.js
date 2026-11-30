@@ -1,18 +1,7 @@
-const Lead = require('../../models/Lead')
 const chatLifecycle = require('../../services/chat/chatLifecycle.service')
-const { success, notFound, forbidden } = require('../../utils/apiResponse')
+const { success, notFound, forbidden, badRequest } = require('../../utils/apiResponse')
 const asyncHandler = require('../../utils/asyncHandler')
-
-const assertStaffLeadAccess = async (leadId, user) => {
-  if (user.role === 'admin') return { ok: true }
-
-  const lead = await Lead.findById(leadId).select('assignedSales').lean()
-  if (!lead) return { error: 'Lead not found', status: 404 }
-  if (String(lead.assignedSales) !== String(user._id)) {
-    return { error: 'Access denied', status: 403 }
-  }
-  return { ok: true }
-}
+const { assertStaffLeadAccess } = require('../../utils/staffLeadAccess')
 
 exports.getChatStatus = asyncHandler(async (req, res) => {
   const { leadId } = req.params
@@ -51,4 +40,33 @@ exports.reopenChat = asyncHandler(async (req, res) => {
   if (result.error) return notFound(res, result.error)
 
   return success(res, result.status, 'Chat reopened')
+})
+
+exports.takeoverFromAi = asyncHandler(async (req, res) => {
+  const { leadId } = req.params
+  const markHot = req.body?.markHot !== false
+
+  const access = await assertStaffLeadAccess(leadId, req.user)
+  if (access.error) {
+    return access.status === 404 ? notFound(res, access.error) : forbidden(res, access.error)
+  }
+
+  const staffName = req.user?.firstName
+    ? `${req.user.firstName}${req.user.lastName ? ` ${req.user.lastName}` : ''}`.trim()
+    : req.user?.role === 'admin'
+      ? 'Admin'
+      : 'Sales'
+
+  const result = await chatLifecycle.takeoverFromAi(leadId, {
+    userId: req.user._id,
+    role: req.user.role,
+    staffName,
+    markHot,
+  })
+
+  if (result.error) {
+    return result.status === 404 ? notFound(res, result.error) : badRequest(res, result.error)
+  }
+
+  return success(res, result, 'AI takeover active — staff owns this thread')
 })

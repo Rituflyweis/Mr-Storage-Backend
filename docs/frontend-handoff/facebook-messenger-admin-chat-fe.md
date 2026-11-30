@@ -3,7 +3,7 @@
 **Date:** 24 Nov 2026  
 **Panels:** Admin, Sales  
 **Backend:** `Mr-Storage-Backend` (`shubham-changes-13-aug`, Render `https://mr-storage-backend-025k.onrender.com`)  
-**Related:** `docs/customer-online-status-frontend-guide.md`, `docs/sales_lead_chat_integration.md`, `docs/frontend-handoff/optional-email-phone-admin-sales.md`
+**Related:** `docs/customer-online-status-frontend-guide.md`, `docs/sales_lead_chat_integration.md`, `docs/frontend-handoff/optional-email-phone-admin-sales.md`, `docs/frontend-handoff/messenger-lead-name-ai-takeover-fe.md`
 
 Facebook Page messages are handled by **Sam** (same AI as the website chat). Each Messenger thread becomes a **lead** with `source: "messenger"`. Staff use the **same Open Chat UI** as website leads: join the lead room on `/admin`, read history, send `sales_message`, first staff reply stops Sam and delivers the text to the customer on Facebook.
 

@@ -2,6 +2,10 @@ const Anthropic = require('@anthropic-ai/sdk')
 const Message = require('../../models/Message')
 const Lead = require('../../models/Lead')
 const env = require('../../config/env')
+const {
+  PLACEHOLDER_CONTACT_NAMES,
+  messengerMissingContactFields,
+} = require('../../utils/inboundContact.util')
 
 const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })
 
@@ -116,6 +120,32 @@ RULES:
 const isPendingVoiceEmail = (email) =>
   String(email || '').toLowerCase().endsWith('@pending.voice.local')
 
+const buildFirstContactMessengerPromptExtra = (customer) => {
+  const missing = messengerMissingContactFields(customer)
+  const missingHint = missing.length
+    ? `Ask for the next missing item only: ${missing.join(', ')}.`
+    : 'Confirm name, email, and phone are all captured.'
+  return `
+
+FIRST-CONTACT FACEBOOK MESSENGER — collect contact before project details:
+- IGNORE any earlier line that says contact is already on file. That does not apply here.
+- We do NOT have a complete name, email, and phone in the CRM yet.
+- You MUST collect, one at a time: (1) full name, (2) working email, (3) phone (US/CA default +1; ask country code if international).
+- ${missingHint}
+- Until all three are collected, do NOT ask the 8 building quote checklist items (only brief welcome / what brought them in).
+- NEVER invent name, email, or phone.
+- For email and phone: the server will ask the customer to reply YES to confirm before saving. Tell them to confirm when asked.
+- Ask for phone with country code when outside the US (e.g. +1 555-123-4567).
+
+On EVERY reply, also include this internal line (customer never sees it) BEFORE CHAT_INTERNAL:
+CONTACT_INTERNAL:{"firstName":"...","lastName":"","email":"...","phone":"...","countryCode":"+1","contactComplete":true|false}
+- Put fields only when the customer clearly stated them (empty string if unknown).
+- countryCode must match what they said (+1 US/Canada, +91 India, +44 UK, etc.).
+- contactComplete = true only when name is saved AND email and phone are already confirmed on file (not still waiting on YES).
+- requirementsGathered / isQuoteReady must stay false until contactComplete is true AND the 8 project items are done.
+`
+}
+
 const buildFirstContactVoicePromptExtra = (customer) => {
   const phone =
     customer?.phone?.number
@@ -140,8 +170,19 @@ CONTACT_INTERNAL:{"firstName":"...","lastName":"","email":"...","contactComplete
 }
 
 // ─── CONTACT SNAPSHOT (injected into system prompt) ────────────────────────────
-const buildContactBlock = (customer, { needsContactDetails = false } = {}) => {
+const buildContactBlock = (customer, { needsContactDetails = false, messengerMode = false } = {}) => {
   if (!customer) return ''
+  if (needsContactDetails && messengerMode) {
+    return (
+      '\n\n--- MESSENGER CONTACT (INCOMPLETE) ---\n' +
+      `Name: ${customer.firstName || 'unknown'}\n` +
+      `Email: ${customer.email || 'not yet'}\n` +
+      `Phone: ${customer.phone?.number || 'not yet'}\n` +
+      'Collect missing fields (see FIRST-CONTACT MESSENGER rules).\n' +
+      '---\n' +
+      buildFirstContactMessengerPromptExtra(customer)
+    )
+  }
   if (needsContactDetails || isPendingVoiceEmail(customer.email)) {
     return (
       '\n\n--- CALLER ID (PARTIAL) ---\n' +
@@ -334,13 +375,14 @@ const buildChatRequest = (currentMessages, options = {}) => {
     '\n\nVOICE CALL MODE: Speak first, in one or two short sentences. Put the answer in the first few words. No markdown, bullets, or lists. The internal marker lines come after the spoken words, never before them. If a project is already on file, continue that project out loud. Never tell the caller you have no previous conversation. You are already on the phone with them. Never say you are about to call, never say you are dialing, and never read their number back as a call you are placing.\n'
   const chatCallRule =
     '\n\nIf the customer asks you to call them, say you are calling the phone number on file now. Do not say you are unable to place a call.\n'
-  const messengerRules =
-    '\n\nFACEBOOK MESSENGER: This conversation is in Facebook Messenger. Write short plain-text replies with no markdown. Do not say you are placing a phone call. If they share a phone number or email, acknowledge it and keep gathering the project details.\n'
+  const messengerRules = needsContactDetails
+    ? '\n\nFACEBOOK MESSENGER: Short plain-text only, no markdown. Collect name, then email, then phone before any building/quote questions. Do not place phone calls.\n'
+    : '\n\nFACEBOOK MESSENGER: Short plain-text only, no markdown. Contact is on file — focus on project details. Do not place phone calls.\n'
   const stablePrompt = buildSalesSystemPrompt() + (
     voiceMode ? voiceRules : messengerMode ? messengerRules : chatCallRule
   )
   const livePrompt =
-    buildContactBlock(customer, { needsContactDetails }) +
+    buildContactBlock(customer, { needsContactDetails, messengerMode }) +
     buildProjectMemoryBlock(projectLead || { aiContextSummary: currentConversationSummary })
 
   // Voice: smaller prompt window so the first spoken token arrives quickly.
@@ -416,6 +458,8 @@ const parseAssistantTurn = (fullText, { needsContactDetails = false } = {}) => {
       firstName: String(contactInternal.parsed.firstName || '').trim(),
       lastName: String(contactInternal.parsed.lastName || '').trim(),
       email: String(contactInternal.parsed.email || '').trim().toLowerCase(),
+      phone: String(contactInternal.parsed.phone || '').trim(),
+      countryCode: String(contactInternal.parsed.countryCode || '+1').trim() || '+1',
       contactComplete: parseChatBool(contactInternal.parsed.contactComplete),
     }
     cleanText = contactInternal.cleanText
@@ -442,9 +486,9 @@ const parseAssistantTurn = (fullText, { needsContactDetails = false } = {}) => {
     }
   }
 
-  // Block quote handoff until contact is complete on first-contact calls
+  // Block quote handoff until Sam signals contact complete (Messenger / voice first-contact)
   if (needsContactDetails && (!contactUpdate || !contactUpdate.contactComplete)) {
-    chatMeta = { ...chatMeta, requirementsGathered: false, isQuoteReady: false }
+    chatMeta = { requirementsGathered: false, isQuoteReady: false }
     quoteReadyData = null
   }
 
@@ -511,4 +555,5 @@ module.exports = {
   parseAssistantTurn,
   buildProjectMemoryBlock,
   samFollowUpGreeting,
+  PLACEHOLDER_CONTACT_NAMES,
 }
