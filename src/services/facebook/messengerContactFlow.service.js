@@ -141,16 +141,23 @@ const handlePendingConfirmation = async (customer, text) => {
   const t = String(text || '').trim()
 
   if (AFFIRMATIVE.test(t)) {
+    const confirmedField = draft.field
     const result = await commitDraft(customer)
     if (!result.ok) {
       return { handled: true, reply: result.userMessage }
     }
     const refreshed = await Customer.findById(customer._id).lean()
     const saved =
-      draft.field === 'email'
+      confirmedField === 'email'
         ? `Thanks — we've saved that email.`
         : `Thanks — we've saved your phone number.`
-    return { handled: true, reply: saved, customer: refreshed }
+    return {
+      handled: true,
+      reply: saved,
+      customer: refreshed,
+      continueSam: confirmedField === 'email',
+      draftField: confirmedField,
+    }
   }
 
   if (NEGATIVE.test(t)) {

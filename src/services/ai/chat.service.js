@@ -126,6 +126,7 @@ FACEBOOK MESSENGER — project details FIRST (contact comes later):
 - Greet briefly, then work through the normal building/quote checklist (size, location, roof, doors, timeline, budget, etc.).
 - Do NOT ask for name, email, or phone yet — the server collects those after project requirements are complete.
 - If they volunteer name/email/phone anyway, include it in CONTACT_INTERNAL but keep focusing on the project until requirements are gathered.
+- Always answer direct questions in the customer's message (e.g. install, concrete, delivery) in your visible reply — never reply with only a contact confirmation.
 - isQuoteReady must stay false until their contact is on file in CRM (server handles contact after requirements).
 - NEVER save a greeting (hi, hello, hey) as a name.
 

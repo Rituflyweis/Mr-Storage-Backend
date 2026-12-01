@@ -376,13 +376,18 @@ const handleIncoming = async (event) => {
   await saveMessage({ lead, customer, senderType: 'customer', content: text, facebookMid: mid || null })
 
   const pendingConfirm = await messengerContactFlow.handlePendingConfirmation(customer, text)
+  let pendingAck = null
   if (pendingConfirm.handled) {
     if (pendingConfirm.customer) customer = pendingConfirm.customer
-    await saveMessage({ lead, customer, senderType: 'ai', content: pendingConfirm.reply })
-    await withMessengerTyping(psid, async () => {
-      await sendText(psid, pendingConfirm.reply)
-    })
-    return
+    if (pendingConfirm.continueSam) {
+      pendingAck = pendingConfirm.reply
+    } else {
+      await saveMessage({ lead, customer, senderType: 'ai', content: pendingConfirm.reply })
+      await withMessengerTyping(psid, async () => {
+        await sendText(psid, pendingConfirm.reply)
+      })
+      return
+    }
   }
 
   if (lead.isChatEnded) return
@@ -423,7 +428,8 @@ const handleIncoming = async (event) => {
       if (applied.confirmReply) {
         quoteReadyData = null
         chatMeta = { requirementsGathered: false, isQuoteReady: false }
-        visible = applied.confirmReply
+        const samText = String(out.text || '').trim()
+        visible = samText ? `${samText}\n\n${applied.confirmReply}` : applied.confirmReply
         const fresh = await Lead.findById(lead._id).select('isStaffChatActive isHandedToSales').lean()
         if (fresh?.isStaffChatActive || fresh?.isHandedToSales) return
         await saveMessage({ lead, customer, senderType: 'ai', content: visible })
@@ -453,6 +459,10 @@ const handleIncoming = async (event) => {
     const fresh = await Lead.findById(lead._id).select('isStaffChatActive isHandedToSales').lean()
     if (fresh?.isStaffChatActive || fresh?.isHandedToSales) return
 
+    if (pendingAck) {
+      await saveMessage({ lead, customer, senderType: 'ai', content: pendingAck })
+      await sendText(psid, pendingAck)
+    }
     await saveMessage({ lead, customer, senderType: 'ai', content: visible })
     await sendText(psid, visible)
     aiSent = true
