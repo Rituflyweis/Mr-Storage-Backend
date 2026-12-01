@@ -5,22 +5,15 @@ const {
   looksLikeEmail,
   extractEmailFromText,
   extractPhoneFromText,
-  isPlaceholderContactName,
+  looksLikePhoneAttempt,
 } = require('../../utils/inboundContact.util')
 const { digitsOnly } = require('../../utils/normalizePhone')
 
 const AFFIRMATIVE = /^(yes|yep|yeah|y|correct|confirm|confirmed|ok|okay|that's right|thats right|sure)\b/i
 const NEGATIVE = /^(no|nope|nah|n|wrong|incorrect|change|different)\b/i
 
-/** ITU prefixes we see often (US default). Longer codes first when matching digits. */
-const DIAL_PREFIXES = [
-  { code: '+971', digitPrefix: '971', minNational: 8 },
-  { code: '+91', digitPrefix: '91', minNational: 10 },
-  { code: '+61', digitPrefix: '61', minNational: 9 },
-  { code: '+44', digitPrefix: '44', minNational: 10 },
-  { code: '+49', digitPrefix: '49', minNational: 10 },
-  { code: '+1', digitPrefix: '1', minNational: 10 },
-]
+const INVALID_PHONE_REPLY =
+  "That doesn't look like a valid phone number. Please send your 10-digit US number (for example 8315551234)."
 
 const formatPhoneForConfirm = (countryCode, number) => {
   const cc = countryCode || '+1'
@@ -29,28 +22,6 @@ const formatPhoneForConfirm = (countryCode, number) => {
     return `${cc} (${n.slice(0, 3)}) ${n.slice(3, 6)}-${n.slice(6)}`
   }
   return `${cc} ${n}`
-}
-
-const parseInternationalPhone = (text) => {
-  const fromUtil = extractPhoneFromText(text)
-  if (fromUtil) return fromUtil
-
-  const raw = String(text || '').trim()
-  const plusChunk = raw.match(/\+[\d\s().-]+/)
-  if (!plusChunk) return null
-
-  const all = digitsOnly(plusChunk[0])
-  if (all.length < 8) return null
-
-  for (const row of DIAL_PREFIXES) {
-    if (!all.startsWith(row.digitPrefix)) continue
-    const national = all.slice(row.digitPrefix.length)
-    if (national.length >= row.minNational && national.length <= 12) {
-      return { countryCode: row.code, number: national }
-    }
-  }
-
-  return null
 }
 
 const findEmailTakenByOther = async (email, customerId) => {
@@ -65,7 +36,7 @@ const findEmailTakenByOther = async (email, customerId) => {
 
 const findPhoneTakenByOther = async (number, customerId) => {
   const n = digitsOnly(number)
-  if (n.length < 7) return null
+  if (n.length !== 10) return null
   return Customer.findOne({
     'phone.number': n,
     _id: { $ne: customerId },
@@ -124,7 +95,7 @@ const commitDraft = async (customer) => {
     }
     const applied = await applyCustomerContactUpdate(customer, {
       phone: draft.value,
-      countryCode: draft.countryCode || '+1',
+      countryCode: '+1',
     })
     if (applied.error) {
       clearDraft(customer)
@@ -138,8 +109,30 @@ const commitDraft = async (customer) => {
   return { ok: true }
 }
 
+const saveUsPhone = async (customer, number) => {
+  const n = digitsOnly(number)
+  if (n.length !== 10) return { ok: false, userMessage: INVALID_PHONE_REPLY }
+  const taken = await findPhoneTakenByOther(n, customer._id)
+  if (taken) {
+    return {
+      ok: false,
+      userMessage:
+        'That phone number is already associated with another customer in our system. Please send a different number.',
+    }
+  }
+  const applied = await applyCustomerContactUpdate(customer, { phone: n, countryCode: '+1' })
+  if (applied.error) {
+    return {
+      ok: false,
+      userMessage:
+        'That phone number is already associated with another customer in our system. Please send a different number.',
+    }
+  }
+  return { ok: true, label: formatPhoneForConfirm('+1', n) }
+}
+
 /**
- * YES/NO step before Sam — returns a reply to send when handled.
+ * YES/NO step before Sam — email only; phone saves on valid 10 digits without confirm.
  */
 const handlePendingConfirmation = async (customer, text) => {
   const draft = customer.messengerContactDraft
@@ -153,11 +146,11 @@ const handlePendingConfirmation = async (customer, text) => {
       return { handled: true, reply: result.userMessage }
     }
     const refreshed = await Customer.findById(customer._id).lean()
-    return {
-      handled: true,
-      reply: `Thanks — we've saved that ${draft.field === 'email' ? 'email' : 'phone number'}.`,
-      customer: refreshed,
-    }
+    const saved =
+      draft.field === 'email'
+        ? 'Thanks — we've saved that email.'
+        : `Thanks — we've saved your phone number.`
+    return { handled: true, reply: saved, customer: refreshed }
   }
 
   if (NEGATIVE.test(t)) {
@@ -166,11 +159,10 @@ const handlePendingConfirmation = async (customer, text) => {
     const ask =
       draft.field === 'email'
         ? 'No problem. Please send the correct email address.'
-        : 'No problem. Please send the correct phone number (include country code, e.g. +1 for US).'
+        : 'No problem. Please send your 10-digit US phone number.'
     return { handled: true, reply: ask, customer: customer.toObject() }
   }
 
-  // New email/phone while confirm pending → replace draft
   if (draft.field === 'email') {
     const nextEmail = extractEmailFromText(t)
     if (nextEmail && nextEmail !== draft.value) {
@@ -183,34 +175,48 @@ const handlePendingConfirmation = async (customer, text) => {
     }
   }
   if (draft.field === 'phone') {
-    const parsed = parseInternationalPhone(t)
+    const parsed = extractPhoneFromText(t)
     if (parsed) {
-      setDraft(customer, {
-        field: 'phone',
-        value: parsed.number,
-        countryCode: parsed.countryCode,
-      })
+      clearDraft(customer)
+      const saved = await saveUsPhone(customer, parsed.number)
       await customer.save()
-      const label = formatPhoneForConfirm(parsed.countryCode, parsed.number)
+      if (!saved.ok) return { handled: true, reply: saved.userMessage }
       return {
         handled: true,
-        reply: `Please confirm: is ${label} the correct phone number? Reply YES to save or NO to change it.`,
+        reply: `Thanks — we've saved your phone number (${saved.label}).`,
+        customer: await Customer.findById(customer._id).lean(),
       }
+    }
+    if (looksLikePhoneAttempt(t)) {
+      return { handled: true, reply: INVALID_PHONE_REPLY }
     }
   }
 
   const label =
     draft.field === 'email'
       ? draft.value
-      : formatPhoneForConfirm(draft.countryCode, draft.value)
+      : formatPhoneForConfirm('+1', draft.value)
+  const noun = draft.field === 'email' ? 'email' : 'phone number'
   return {
     handled: true,
-    reply: `Please confirm: is ${label} correct? Reply YES to save or NO to enter a different ${draft.field === 'email' ? 'email' : 'phone number'}.`,
+    reply: `Please confirm: is ${label} the correct ${noun}? Reply YES to save or NO to change it.`,
   }
 }
 
+const maybeSavePhoneFromText = async (customer, customerText, missingPhone) => {
+  if (!missingPhone) return null
+  const parsed = extractPhoneFromText(customerText)
+  if (parsed) {
+    const saved = await saveUsPhone(customer, parsed.number)
+    if (!saved.ok) return saved.userMessage
+    return `Thanks — we've saved your phone number (${saved.label}).`
+  }
+  if (looksLikePhoneAttempt(customerText)) return INVALID_PHONE_REPLY
+  return null
+}
+
 /**
- * After Sam turn: apply name immediately; stage email/phone for confirmation.
+ * After Sam turn: apply name immediately; stage email for YES confirm; save valid 10-digit phone immediately.
  */
 const applyMessengerContactFromTurn = async (customerId, contactUpdate, customerText) => {
   const customer = await Customer.findById(customerId)
@@ -222,6 +228,8 @@ const applyMessengerContactFromTurn = async (customerId, contactUpdate, customer
   if (namePatch.lastName) customer.lastName = namePatch.lastName
 
   let confirmReply = null
+  const missingPhone = !String(customer.phone?.number || '').trim()
+  const missingEmail = !String(customer.email || '').trim()
 
   if (contactBody.email && contactBody.email !== String(customer.email || '').toLowerCase()) {
     const taken = await findEmailTakenByOther(contactBody.email, customer._id)
@@ -232,46 +240,17 @@ const applyMessengerContactFromTurn = async (customerId, contactUpdate, customer
       setDraft(customer, { field: 'email', value: contactBody.email })
       confirmReply = `Please confirm: is ${contactBody.email} the correct email? Reply YES to save or NO to change it.`
     }
-  } else if (contactBody.phone) {
-    const parsed =
-      parseInternationalPhone(customerText) ||
-      { number: contactBody.phone, countryCode: contactBody.countryCode || '+1' }
-    const taken = await findPhoneTakenByOther(parsed.number, customer._id)
-    if (taken) {
-      confirmReply =
-        'That phone number is already associated with another customer in our system. Please send a different number.'
-    } else {
-      setDraft(customer, {
-        field: 'phone',
-        value: parsed.number,
-        countryCode: parsed.countryCode || '+1',
-      })
-      const label = formatPhoneForConfirm(parsed.countryCode, parsed.number)
-      confirmReply = `Please confirm: is ${label} the correct phone number? Reply YES to save or NO to change it.`
-    }
-  }
-
-  // Also catch phone-only user message without AI contactBody
-  if (!confirmReply && !customer.messengerContactDraft?.field) {
-    const parsed = parseInternationalPhone(customerText)
-    const missingPhone = !String(customer.phone?.number || '').trim()
-    const missingEmail = !String(customer.email || '').trim()
-    if (parsed && missingPhone && !extractEmailFromText(customerText)) {
-      const taken = await findPhoneTakenByOther(parsed.number, customer._id)
-      if (taken) {
-        confirmReply =
-          'That phone number is already associated with another customer in our system. Please send a different number.'
-      } else {
-        setDraft(customer, {
-          field: 'phone',
-          value: parsed.number,
-          countryCode: parsed.countryCode,
-        })
-        confirmReply = `Please confirm: is ${formatPhoneForConfirm(parsed.countryCode, parsed.number)} the correct phone number? Reply YES to save or NO to change it.`
-      }
-    } else if (missingEmail) {
+  } else if (contactBody.phone && missingPhone) {
+    const saved = await saveUsPhone(customer, contactBody.phone)
+    confirmReply = saved.ok
+      ? `Thanks — we've saved your phone number (${saved.label}).`
+      : saved.userMessage
+  } else if (!confirmReply && !customer.messengerContactDraft?.field) {
+    const phoneReply = await maybeSavePhoneFromText(customer, customerText, missingPhone)
+    if (phoneReply) confirmReply = phoneReply
+    else if (missingEmail) {
       const em = extractEmailFromText(customerText)
-      if (em && !parsed) {
+      if (em && !extractPhoneFromText(customerText)) {
         const taken = await findEmailTakenByOther(em, customer._id)
         if (taken) {
           confirmReply =
@@ -294,7 +273,6 @@ const applyMessengerContactFromTurn = async (customerId, contactUpdate, customer
 
 module.exports = {
   formatPhoneForConfirm,
-  parseInternationalPhone,
   handlePendingConfirmation,
   applyMessengerContactFromTurn,
   hasPendingDraft: (customer) => Boolean(customer?.messengerContactDraft?.field),

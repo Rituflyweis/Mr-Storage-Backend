@@ -120,29 +120,43 @@ RULES:
 const isPendingVoiceEmail = (email) =>
   String(email || '').toLowerCase().endsWith('@pending.voice.local')
 
-const buildFirstContactMessengerPromptExtra = (customer) => {
+const buildMessengerProjectFirstPromptExtra = () => `
+
+FACEBOOK MESSENGER — project details FIRST (contact comes later):
+- Greet briefly, then work through the normal building/quote checklist (size, location, roof, doors, timeline, budget, etc.).
+- Do NOT ask for name, email, or phone yet — the server collects those after project requirements are complete.
+- If they volunteer name/email/phone anyway, include it in CONTACT_INTERNAL but keep focusing on the project until requirements are gathered.
+- isQuoteReady must stay false until their contact is on file in CRM (server handles contact after requirements).
+- NEVER save a greeting (hi, hello, hey) as a name.
+
+On EVERY reply include CONTACT_INTERNAL (empty fields if unknown) before CHAT_INTERNAL:
+CONTACT_INTERNAL:{"firstName":"","lastName":"","email":"","phone":"","countryCode":"+1","contactComplete":false}
+CHAT_INTERNAL:{"requirementsGathered":false,"isQuoteReady":false}
+- Set requirementsGathered true in CHAT_INTERNAL only when the checklist is complete per sales rules.
+- contactComplete stays false during this phase.
+`
+
+const buildMessengerContactAfterProjectPromptExtra = (customer) => {
   const missing = messengerMissingContactFields(customer)
   const missingHint = missing.length
     ? `Ask for the next missing item only: ${missing.join(', ')}.`
     : 'Confirm name, email, and phone are all captured.'
   return `
 
-FIRST-CONTACT FACEBOOK MESSENGER — collect contact before project details:
-- IGNORE any earlier line that says contact is already on file. That does not apply here.
-- We do NOT have a complete name, email, and phone in the CRM yet.
-- You MUST collect, one at a time: (1) full name, (2) working email, (3) phone (US/CA default +1; ask country code if international).
+FACEBOOK MESSENGER — project is captured; collect contact now:
+- Their project/requirements are already on file. Do NOT re-run the full checklist unless they correct something.
+- Collect one at a time: (1) full name, (2) working email, (3) US phone — 10 digits only. Never mention country codes.
 - ${missingHint}
-- Until all three are collected, do NOT ask the 8 building quote checklist items (only brief welcome / what brought them in).
 - NEVER invent name, email, or phone.
-- For email and phone: the server will ask the customer to reply YES to confirm before saving. Tell them to confirm when asked.
-- Ask for phone with country code when outside the US (e.g. +1 555-123-4567).
+- NEVER save a greeting (hi, hello, hey) as the customer's name.
+- Email: server asks YES to confirm.
+- Phone: server saves valid 10 digits automatically (+1).
 
-On EVERY reply, also include this internal line (customer never sees it) BEFORE CHAT_INTERNAL:
+On EVERY reply, CONTACT_INTERNAL before CHAT_INTERNAL:
 CONTACT_INTERNAL:{"firstName":"...","lastName":"","email":"...","phone":"...","countryCode":"+1","contactComplete":true|false}
-- Put fields only when the customer clearly stated them (empty string if unknown).
-- countryCode must match what they said (+1 US/Canada, +91 India, +44 UK, etc.).
-- contactComplete = true only when name is saved AND email and phone are already confirmed on file (not still waiting on YES).
-- requirementsGathered / isQuoteReady must stay false until contactComplete is true AND the 8 project items are done.
+- phone: 10 digits only. countryCode always +1.
+- contactComplete = true only when name, email, and phone are all on file (email confirmed with YES).
+- requirementsGathered may stay true; isQuoteReady stays false until contactComplete is true.
 `
 }
 
@@ -170,7 +184,11 @@ CONTACT_INTERNAL:{"firstName":"...","lastName":"","email":"...","contactComplete
 }
 
 // ─── CONTACT SNAPSHOT (injected into system prompt) ────────────────────────────
-const buildContactBlock = (customer, { needsContactDetails = false, messengerMode = false } = {}) => {
+const buildContactBlock = (customer, {
+  needsContactDetails = false,
+  messengerMode = false,
+  messengerProjectFirst = false,
+} = {}) => {
   if (!customer) return ''
   if (needsContactDetails && messengerMode) {
     return (
@@ -178,9 +196,17 @@ const buildContactBlock = (customer, { needsContactDetails = false, messengerMod
       `Name: ${customer.firstName || 'unknown'}\n` +
       `Email: ${customer.email || 'not yet'}\n` +
       `Phone: ${customer.phone?.number || 'not yet'}\n` +
-      'Collect missing fields (see FIRST-CONTACT MESSENGER rules).\n' +
+      'Project requirements are on file — collect missing contact fields.\n' +
       '---\n' +
-      buildFirstContactMessengerPromptExtra(customer)
+      buildMessengerContactAfterProjectPromptExtra(customer)
+    )
+  }
+  if (messengerProjectFirst && messengerMode) {
+    return (
+      '\n\n--- MESSENGER (PROJECT FIRST) ---\n' +
+      'Contact not on file yet — gather building/project details now; contact comes after.\n' +
+      '---\n' +
+      buildMessengerProjectFirstPromptExtra()
     )
   }
   if (needsContactDetails || isPendingVoiceEmail(customer.email)) {
@@ -368,6 +394,7 @@ const buildChatRequest = (currentMessages, options = {}) => {
     needsContactDetails = false,
     voiceMode = false,
     messengerMode = false,
+    messengerProjectFirst = false,
     projectLead = null,
   } = options
 
@@ -376,13 +403,15 @@ const buildChatRequest = (currentMessages, options = {}) => {
   const chatCallRule =
     '\n\nIf the customer asks you to call them, say you are calling the phone number on file now. Do not say you are unable to place a call.\n'
   const messengerRules = needsContactDetails
-    ? '\n\nFACEBOOK MESSENGER: Short plain-text only, no markdown. Collect name, then email, then phone before any building/quote questions. Do not place phone calls.\n'
-    : '\n\nFACEBOOK MESSENGER: Short plain-text only, no markdown. Contact is on file — focus on project details. Do not place phone calls.\n'
+    ? '\n\nFACEBOOK MESSENGER: Short plain-text only, no markdown. Project is done — collect full name, email (YES confirm), then 10-digit US phone. Do not place phone calls.\n'
+    : messengerProjectFirst
+      ? '\n\nFACEBOOK MESSENGER: Short plain-text only, no markdown. Ask building/project questions first — do not ask for name, email, or phone yet. Do not place phone calls.\n'
+      : '\n\nFACEBOOK MESSENGER: Short plain-text only, no markdown. Contact is on file — focus on project details. Do not place phone calls.\n'
   const stablePrompt = buildSalesSystemPrompt() + (
     voiceMode ? voiceRules : messengerMode ? messengerRules : chatCallRule
   )
   const livePrompt =
-    buildContactBlock(customer, { needsContactDetails, messengerMode }) +
+    buildContactBlock(customer, { needsContactDetails, messengerMode, messengerProjectFirst }) +
     buildProjectMemoryBlock(projectLead || { aiContextSummary: currentConversationSummary })
 
   // Voice: smaller prompt window so the first spoken token arrives quickly.
@@ -404,6 +433,8 @@ const buildChatRequest = (currentMessages, options = {}) => {
     system,
     messages: claudeMessages,
     needsContactDetails,
+    messengerProjectFirst,
+    messengerMode,
   }
 }
 
@@ -446,7 +477,11 @@ const extractInternalMarker = (text, marker) => {
     return Boolean(val)
   }
 
-const parseAssistantTurn = (fullText, { needsContactDetails = false } = {}) => {
+const parseAssistantTurn = (fullText, {
+  needsContactDetails = false,
+  messengerProjectFirst = false,
+  messengerMode = false,
+} = {}) => {
   let quoteReadyData = null
   let chatMeta = { requirementsGathered: false, isQuoteReady: false }
   let contactUpdate = null
@@ -486,10 +521,18 @@ const parseAssistantTurn = (fullText, { needsContactDetails = false } = {}) => {
     }
   }
 
-  // Block quote handoff until Sam signals contact complete (Messenger / voice first-contact)
-  if (needsContactDetails && (!contactUpdate || !contactUpdate.contactComplete)) {
-    chatMeta = { requirementsGathered: false, isQuoteReady: false }
+  const contactIncomplete = needsContactDetails && (!contactUpdate || !contactUpdate.contactComplete)
+
+  if (contactIncomplete) {
     quoteReadyData = null
+    chatMeta.isQuoteReady = false
+    if (!messengerMode) {
+      chatMeta.requirementsGathered = false
+    }
+  }
+  if (messengerProjectFirst) {
+    quoteReadyData = null
+    chatMeta.isQuoteReady = false
   }
 
   return { text: cleanText, quoteReadyData, chatMeta, contactUpdate }
@@ -505,7 +548,11 @@ const chat = async (currentMessages, options = {}) => {
     messages: request.messages,
   })
   const fullText = response.content[0].text
-  return parseAssistantTurn(fullText, { needsContactDetails: request.needsContactDetails })
+  return parseAssistantTurn(fullText, {
+    needsContactDetails: request.needsContactDetails,
+    messengerProjectFirst: request.messengerProjectFirst,
+    messengerMode: request.messengerMode,
+  })
 }
 
 /**
@@ -542,7 +589,11 @@ const streamChat = async (currentMessages, options = {}) => {
   const flushed = pullSpeakable(pending, { flush: true })
   if (flushed.emit && onText) await onText(flushed.emit)
 
-  return parseAssistantTurn(full, { needsContactDetails: request.needsContactDetails })
+  return parseAssistantTurn(full, {
+    needsContactDetails: request.needsContactDetails,
+    messengerProjectFirst: request.messengerProjectFirst,
+    messengerMode: request.messengerMode,
+  })
 }
 
 module.exports = {

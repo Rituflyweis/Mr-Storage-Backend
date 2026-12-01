@@ -1,6 +1,28 @@
-const { digitsOnly, normalizePhoneForLookup } = require('./normalizePhone')
+const { digitsOnly } = require('./normalizePhone')
 
 const PLACEHOLDER_CONTACT_NAMES = new Set(['facebook', 'caller', 'guest'])
+
+/** Short replies that must never become CRM first names (common Messenger openers). */
+const GREETING_NOT_NAMES = new Set([
+  'hi',
+  'hey',
+  'hello',
+  'hola',
+  'howdy',
+  'yo',
+  'sup',
+  'ok',
+  'okay',
+  'yes',
+  'no',
+  'y',
+  'n',
+  'thanks',
+  'thank',
+  'thx',
+  'test',
+  'help',
+])
 
 const looksLikeEmail = (value) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim())
@@ -10,51 +32,22 @@ const extractEmailFromText = (text) => {
   return match ? match[0].toLowerCase() : ''
 }
 
-const DIAL_PREFIXES = [
-  { code: '+971', digitPrefix: '971', minNational: 8 },
-  { code: '+91', digitPrefix: '91', minNational: 10 },
-  { code: '+61', digitPrefix: '61', minNational: 9 },
-  { code: '+44', digitPrefix: '44', minNational: 10 },
-  { code: '+49', digitPrefix: '49', minNational: 10 },
-  { code: '+1', digitPrefix: '1', minNational: 10 },
-]
-
-const splitE164Digits = (allDigits) => {
-  if (!allDigits || allDigits.length < 8) return null
-  for (const row of DIAL_PREFIXES) {
-    if (!allDigits.startsWith(row.digitPrefix)) continue
-    const national = allDigits.slice(row.digitPrefix.length)
-    if (national.length >= row.minNational && national.length <= 12) {
-      return { countryCode: row.code, number: national }
-    }
+/** US only: exactly 10-digit national number stored with countryCode +1. */
+const extractPhoneFromText = (text) => {
+  const digits = digitsOnly(text)
+  if (!digits) return null
+  let national = digits
+  if (national.length === 11 && national.startsWith('1')) {
+    national = national.slice(1)
   }
-  return null
+  if (national.length !== 10) return null
+  return { number: national, countryCode: '+1' }
 }
 
-const extractPhoneFromText = (text) => {
-  const raw = String(text || '')
-  const e164 = raw.match(/\+\d[\d\s().-]{8,}/)
-  if (e164) {
-    const parsed = splitE164Digits(digitsOnly(e164[0]))
-    if (parsed) return parsed
-  }
-  const us = raw.match(/\b(\d{3}[-.\s]?\d{3}[-.\s]?\d{4})\b/)
-  if (us) {
-    const national = digitsOnly(us[1])
-    if (national.length === 10) return { number: national, countryCode: '+1' }
-  }
-  const digits = digitsOnly(raw)
-  if (digits.length === 11 && digits.startsWith('1')) {
-    return { number: digits.slice(1), countryCode: '+1' }
-  }
-  if (digits.length === 10) {
-    return { number: digits, countryCode: '+1' }
-  }
-  const { nationalNumber } = normalizePhoneForLookup(digits)
-  if (nationalNumber.length >= 7 && nationalNumber.length <= 12) {
-    return { countryCode: '+1', number: nationalNumber }
-  }
-  return null
+const looksLikePhoneAttempt = (text) => {
+  const t = String(text || '').trim()
+  if (!t || extractEmailFromText(t)) return false
+  return digitsOnly(t).length >= 6
 }
 
 const splitPersonName = (full) => {
@@ -68,6 +61,17 @@ const splitPersonName = (full) => {
 const isPlaceholderContactName = (firstName) => {
   const name = String(firstName || '').trim().toLowerCase()
   return !name || PLACEHOLDER_CONTACT_NAMES.has(name)
+}
+
+const isGreetingStoredName = (firstName) =>
+  GREETING_NOT_NAMES.has(String(firstName || '').trim().toLowerCase())
+
+const shouldReplaceStoredName = (customer, nextFirst, nextLast) => {
+  if (!nextFirst || isPlaceholderContactName(nextFirst)) return false
+  if (isPlaceholderContactName(customer?.firstName)) return true
+  if (isGreetingStoredName(customer?.firstName)) return true
+  if (nextLast && !String(customer?.lastName || '').trim()) return true
+  return false
 }
 
 /** Messenger leads need a real name + email + phone (Meta often omits profile name). */
@@ -87,6 +91,24 @@ const messengerMissingContactFields = (customer) => {
   return missing
 }
 
+const POST_REQUIREMENTS_LIFECYCLE = new Set([
+  'requirements_gathered',
+  'quote_ready',
+  'quote_sent',
+  'negotiation',
+  'closed_won',
+  'closed_lost',
+])
+
+/** After project/requirements are on file, collect name → email → phone (Messenger). */
+const shouldCollectMessengerContact = (lead, customer) => {
+  if (!customerNeedsMessengerContact(customer)) return false
+  const score = lead?.leadScoring || {}
+  if (score.requirementsComplete === true) return true
+  if (POST_REQUIREMENTS_LIFECYCLE.has(String(lead?.lifecycleStatus || ''))) return true
+  return false
+}
+
 /** When Sam didn't parse a name but the user sent a short name-like reply. */
 const inferNameFromMessage = (text) => {
   const t = String(text || '').trim()
@@ -95,6 +117,7 @@ const inferNameFromMessage = (text) => {
   if (/\d/.test(t)) return null
   const words = t.split(/\s+/).filter(Boolean)
   if (words.length < 1 || words.length > 5) return null
+  if (words.length === 1 && isGreetingStoredName(words[0])) return null
   if (!words.every((w) => /^[a-zA-Z][a-zA-Z'.-]*$/.test(w))) return null
   return splitPersonName(t)
 }
@@ -119,33 +142,34 @@ const buildContactPatchFromTurn = (customer, contactUpdate, customerText = '') =
     if (fromText) nextEmail = fromText
   }
 
-  let nextPhone = digitsOnly(fromAi.phone)
-  let nextCode = String(fromAi.countryCode || '+1').trim() || '+1'
-  if (nextPhone.length < 7) {
+  let nextPhone = ''
+  const fromAiDigits = digitsOnly(fromAi.phone)
+  if (fromAiDigits.length === 10) nextPhone = fromAiDigits
+  if (!nextPhone) {
     const fromText = extractPhoneFromText(customerText)
-    if (fromText) {
-      nextPhone = fromText.number
-      nextCode = fromText.countryCode
-    }
+    if (fromText) nextPhone = fromText.number
   }
 
-  if (!nextFirst && isPlaceholderContactName(customer?.firstName)) {
-    const inferred = inferNameFromMessage(customerText)
-    if (inferred?.firstName) {
+  const inferred = inferNameFromMessage(customerText)
+  if (inferred?.firstName) {
+    const preferInferred =
+      !nextFirst ||
+      isPlaceholderContactName(customer?.firstName) ||
+      isGreetingStoredName(customer?.firstName) ||
+      (inferred.lastName && (isGreetingStoredName(nextFirst) || isGreetingStoredName(customer?.firstName)))
+    if (preferInferred) {
       nextFirst = inferred.firstName
-      if (!nextLast) nextLast = inferred.lastName
+      if (inferred.lastName) nextLast = inferred.lastName
     }
+  } else if (!nextFirst && isPlaceholderContactName(customer?.firstName)) {
+    // no-op: do not infer greetings
   }
 
   const namePatch = {}
-  if (
-    nextFirst &&
-    !isPlaceholderContactName(nextFirst) &&
-    isPlaceholderContactName(customer?.firstName)
-  ) {
+  if (shouldReplaceStoredName(customer, nextFirst, nextLast)) {
     namePatch.firstName = nextFirst
     if (nextLast) namePatch.lastName = nextLast
-  } else if (nextLast && !customer?.lastName) {
+  } else if (nextLast && !customer?.lastName && !isGreetingStoredName(nextLast)) {
     namePatch.lastName = nextLast
   }
 
@@ -153,9 +177,9 @@ const buildContactPatchFromTurn = (customer, contactUpdate, customerText = '') =
   if (looksLikeEmail(nextEmail) && nextEmail !== String(customer?.email || '').toLowerCase()) {
     contactBody.email = nextEmail
   }
-  if (nextPhone.length >= 7) {
+  if (nextPhone.length === 10) {
     contactBody.phone = nextPhone
-    contactBody.countryCode = nextCode
+    contactBody.countryCode = '+1'
   }
 
   return { namePatch, contactBody }
@@ -163,12 +187,16 @@ const buildContactPatchFromTurn = (customer, contactUpdate, customerText = '') =
 
 module.exports = {
   PLACEHOLDER_CONTACT_NAMES,
+  GREETING_NOT_NAMES,
   looksLikeEmail,
   extractEmailFromText,
   extractPhoneFromText,
+  looksLikePhoneAttempt,
   splitPersonName,
   isPlaceholderContactName,
+  isGreetingStoredName,
   customerNeedsMessengerContact,
+  shouldCollectMessengerContact,
   messengerMissingContactFields,
   inferNameFromMessage,
   buildContactPatchFromTurn,
