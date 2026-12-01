@@ -148,7 +148,7 @@ const handlePendingConfirmation = async (customer, text) => {
     const refreshed = await Customer.findById(customer._id).lean()
     const saved =
       draft.field === 'email'
-        ? 'Thanks — we've saved that email.'
+        ? `Thanks — we've saved that email.`
         : `Thanks — we've saved your phone number.`
     return { handled: true, reply: saved, customer: refreshed }
   }
