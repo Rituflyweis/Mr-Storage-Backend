@@ -12,9 +12,12 @@ const customerPresence = require('../socket/customerPresence.service')
 const generateCustomerId = require('../../utils/generateCustomerId')
 const {
   customerNeedsMessengerContact,
-  isPlaceholderContactName,
+  shouldCollectMessengerContact,
   messengerMissingContactFields,
+  looksLikeEmail,
+  isGreetingStoredName,
 } = require('../../utils/inboundContact.util')
+const { digitsOnly } = require('../../utils/normalizePhone')
 const messengerContactFlow = require('./messengerContactFlow.service')
 const { syncLeadBuildings } = require('../leadBuilding.service')
 const {
@@ -31,6 +34,15 @@ const {
 } = require('../leadQuoteReady.service')
 
 const SALES_FOLLOW_UP = 'Thanks — a sales representative has this conversation and will follow up with you.'
+
+const hasMeaningfulContactUpdate = (contactUpdate) => {
+  if (!contactUpdate) return false
+  if (looksLikeEmail(contactUpdate.email)) return true
+  if (digitsOnly(contactUpdate.phone).length === 10) return true
+  const first = String(contactUpdate.firstName || '').trim()
+  if (first && !isGreetingStoredName(first)) return true
+  return false
+}
 
 /** Off until Meta grants Business Asset User Profile Access — no Graph profile calls when false. */
 const MESSENGER_GRAPH_PROFILE_LOOKUP =
@@ -395,16 +407,23 @@ const handleIncoming = async (event) => {
   let quoteReadyData
   let chatMeta
   let aiSent = false
-  const needsContact = customerNeedsMessengerContact(customer)
+  const leadSnapshot = await Lead.findById(lead._id)
+    .select('leadScoring lifecycleStatus')
+    .lean()
+  const contactIncomplete = customerNeedsMessengerContact(customer)
+  const collectContactNow = shouldCollectMessengerContact(leadSnapshot || lead, customer)
+  const messengerProjectFirst = contactIncomplete && !collectContactNow
+  const needsContact = collectContactNow
   await withMessengerTyping(psid, async () => {
     const out = await chatService.chat(history, {
       customer,
       currentConversationSummary: lead.aiContextSummary || '',
       messengerMode: true,
       needsContactDetails: needsContact,
+      messengerProjectFirst,
       projectLead: lead,
     })
-    if (out.contactUpdate || needsContact) {
+    if (needsContact || hasMeaningfulContactUpdate(out.contactUpdate)) {
       const applied = await messengerContactFlow.applyMessengerContactFromTurn(
         customer._id,
         out.contactUpdate,
@@ -425,19 +444,21 @@ const handleIncoming = async (event) => {
     }
     quoteReadyData = out.quoteReadyData
     chatMeta = out.chatMeta
-    if (customerNeedsMessengerContact(customer)) {
-      chatMeta = { requirementsGathered: false, isQuoteReady: false }
+    if (contactIncomplete) {
+      chatMeta = { ...chatMeta, isQuoteReady: false }
       quoteReadyData = null
     }
     const missing = messengerMissingContactFields(customer)
     const fallbackByField = {
       name: 'Thanks for messaging Steel Building Depot. What is your full name?',
       email: 'Thanks! What is the best email to reach you?',
-      phone:
-        'Got it. What is the best phone number to reach you? Include your country code (e.g. +1 for US, +91 for India).',
+      phone: 'What is the best 10-digit phone number to reach you?',
     }
-    visible = String(out.text || '').trim() || fallbackByField[missing[0]] ||
-      'Could you tell me a bit more about the building you have in mind?'
+    const projectFallback = 'Could you tell me a bit more about the building you have in mind?'
+    visible =
+      String(out.text || '').trim() ||
+      (collectContactNow ? fallbackByField[missing[0]] : projectFallback) ||
+      projectFallback
 
     const fresh = await Lead.findById(lead._id).select('isStaffChatActive isHandedToSales').lean()
     if (fresh?.isStaffChatActive || fresh?.isHandedToSales) return
@@ -467,7 +488,10 @@ const handleIncoming = async (event) => {
     if (canAdvanceLifecycle(messagesAfterAi) && isRequirementsGatheredFromChat(chatMeta, scoreData)) {
       await advanceLifecycleIfNeeded(lead._id, 'requirements_gathered')
     }
-    if (isReadyForSalesHandoff(chatMeta, visible, quoteReadyData, scoreData)) {
+    if (
+      !customerNeedsMessengerContact(refreshedCustomer || customer) &&
+      isReadyForSalesHandoff(chatMeta, visible, quoteReadyData, scoreData)
+    ) {
       const quoteData = quoteReadyData || buildFallbackQuoteData(scored.lead || lead, scoreData, messagesAfterAi)
       await handleQuoteReady(lead._id, customer._id, quoteData, { messages: messagesAfterAi, scoreData })
     }
