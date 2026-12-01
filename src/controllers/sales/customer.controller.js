@@ -19,6 +19,7 @@ const {
   withProjectIdFields,
   enrichLeadDocument,
 } = require("../../utils/leadProjectId");
+const { leadSourceFields } = require("../../utils/leadSource");
 const {
   buildLeadCreatePayload,
   escapeRegex,
@@ -209,12 +210,17 @@ exports.getCustomerDetail = asyncHandler(async (req, res) => {
 
 exports.updateCustomer = asyncHandler(async (req, res) => {
   const { customerId } = req.params;
-  const { firstName, email, phone, countryCode } = req.body;
+  const { firstName, lastName, email, phone, countryCode } = req.body;
 
-  if (firstName === undefined && email === undefined && phone === undefined) {
+  if (
+    firstName === undefined &&
+    lastName === undefined &&
+    email === undefined &&
+    phone === undefined
+  ) {
     return badRequest(
       res,
-      "At least one of firstName, email, or phone is required",
+      "At least one of firstName, lastName, email, or phone is required",
     );
   }
 
@@ -229,6 +235,9 @@ exports.updateCustomer = asyncHandler(async (req, res) => {
     const trimmed = String(firstName).trim();
     if (!trimmed) return badRequest(res, "firstName cannot be empty");
     customer.firstName = trimmed;
+  }
+  if (lastName !== undefined) {
+    customer.lastName = String(lastName).trim();
   }
 
   const contact = await applyCustomerContactUpdate(customer, {
@@ -282,6 +291,7 @@ exports.getCustomerProjects = asyncHandler(async (req, res) => {
         numberOfBuildings: l.numberOfBuildings,
         lifecycleStatus: l.lifecycleStatus,
         quoteValue: l.quoteValue || 0,
+        ...leadSourceFields(l.source),
         budget: budget
           ? {
               totalBudget: total,

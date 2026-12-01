@@ -1,7 +1,28 @@
 const Lead = require('../../models/Lead')
 const auditService = require('../audit.service')
 const leadListSocket = require('../leadListSocket.service')
+const { setLeadTemperatureManual } = require('../../utils/leadTemperature')
 const { AUDIT_ACTIONS } = require('../../config/constants')
+
+/** Lead detail + Open Chat — drive “Take over from Sam” and AI badges. */
+const buildLeadDetailChatControl = (lead, customer) => {
+  const isChatEnded = Boolean(lead?.isChatEnded)
+  const isStaffChatActive = Boolean(lead?.isStaffChatActive)
+  const isHandedToSales = Boolean(lead?.isHandedToSales)
+  const isAiActive = !isChatEnded && !isStaffChatActive && !isHandedToSales
+  const channel =
+    lead?.source === 'messenger' || customer?.facebookPsid ? 'facebook' : 'website'
+
+  return {
+    isChatEnded,
+    isStaffChatActive,
+    isHandedToSales,
+    isAiActive,
+    canTakeOverFromAi: isAiActive,
+    canEditCustomerName: !isChatEnded,
+    channel,
+  }
+}
 
 const formatChatStatus = (lead) => {
   const isChatEnded = Boolean(lead?.isChatEnded)
@@ -137,6 +158,35 @@ const endChat = async (leadId, userId) => {
   return { status }
 }
 
+/**
+ * Staff explicitly takes over from Sam: no more AI replies; default mark lead hot.
+ */
+const takeoverFromAi = async (leadId, { userId, role, staffName, markHot = true }) => {
+  const lead = await Lead.findById(leadId)
+  if (!lead) return { error: 'Lead not found', status: 404 }
+  if (lead.isChatEnded) return { error: 'Chat has ended', status: 400 }
+
+  const takeover = await activateStaffChat(leadId, { userId, role, staffName })
+
+  let temperatureResult = null
+  if (markHot) {
+    temperatureResult = await setLeadTemperatureManual(lead, 'hot', userId)
+  }
+
+  await leadListSocket.emitLeadListUpdated(leadId, {
+    trigger: 'ai_takeover',
+    includeScoreRow: Boolean(markHot),
+  })
+
+  const status = await getChatStatusByLeadId(leadId)
+  return {
+    status,
+    wasAiActive: takeover.wasAiActive,
+    temperature: temperatureResult?.temperature ?? lead.leadScoring?.temperature ?? null,
+    temperatureManual: markHot ? true : Boolean(lead.leadScoring?.temperatureManual),
+  }
+}
+
 const reopenChat = async (leadId, userId) => {
   const lead = await Lead.findById(leadId)
   if (!lead) return { error: 'Lead not found', status: 404 }
@@ -163,10 +213,12 @@ const reopenChat = async (leadId, userId) => {
 }
 
 module.exports = {
+  buildLeadDetailChatControl,
   formatChatStatus,
   getChatStatusByLeadId,
   isLeadChatEnded,
   activateStaffChat,
+  takeoverFromAi,
   endChat,
   reopenChat,
   broadcastChatLifecycle,

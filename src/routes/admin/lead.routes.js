@@ -4,6 +4,7 @@ const leadImportUpload = require('../../middleware/leadImportUpload')
 const { LEAD_TEMPERATURES, LIFECYCLE_STAGES } = require('../../config/constants')
 const ctrl = require('../../controllers/admin/lead.controller')
 const chatCtrl = require('../../controllers/common/chatLifecycle.controller')
+const leadContactCtrl = require('../../controllers/common/leadCustomerContact.controller')
 const agreementCtrl = require('../../controllers/common/agreement.controller')
 const mediaCtrl = require('../../controllers/common/leadMedia.controller')
 const validate = require('../../middleware/validate')
@@ -55,6 +56,22 @@ router.post('/',
 router.get('/:leadId/chat-status', chatCtrl.getChatStatus)
 router.put('/:leadId/chat/end', chatCtrl.endChat)
 router.put('/:leadId/chat/reopen', chatCtrl.reopenChat)
+router.put(
+  '/:leadId/ai-takeover',
+  [param('leadId').isMongoId(), body('markHot').optional().isBoolean()],
+  validate,
+  chatCtrl.takeoverFromAi,
+)
+router.put(
+  '/:leadId/customer-name',
+  [
+    param('leadId').isMongoId(),
+    body('firstName').optional().notEmpty().trim(),
+    body('lastName').optional().trim(),
+  ],
+  validate,
+  leadContactCtrl.updateLeadCustomerName,
+)
 
 const callHistoryCtrl = require('../../controllers/common/callHistory.controller')
 const leadTranscriptCtrl = require('../../controllers/common/leadTranscript.controller')

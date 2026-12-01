@@ -36,7 +36,11 @@ const {
   buildLeadCreatePayload,
   applyLeadUpdateFromBody,
 } = require('../../utils/leadPayload')
-const { applyCustomerContactUpdate, saveManualContactOnCustomer } = require('../../utils/customerContactUpdate')
+const {
+  applyCustomerContactUpdate,
+  applyCustomerNameUpdate,
+  saveManualContactOnCustomer,
+} = require('../../utils/customerContactUpdate')
 const { startOfDay, endOfDay } = require('date-fns')
 const {
   buildAdminLeadFilter,
@@ -47,6 +51,8 @@ const { setLeadTemperatureManual } = require('../../utils/leadTemperature')
 const { formatLeadNotes, appendLeadNote, updateLeadNote, deleteLeadNote } = require('../../services/leadNotes.service')
 const { exportLeadsToExcelAndS3 } = require('../../services/leadExport.service')
 const { enrichLeadDocument, withProjectIdFields } = require('../../utils/leadProjectId')
+const { leadSourceFields } = require('../../utils/leadSource')
+const { buildLeadDetailChatControl } = require('../../services/chat/chatLifecycle.service')
 const leadAds = require('../../services/facebook/leadAds.service')
 const { notifyStaffUser } = require('../../utils/staffRequestNotifications.util')
 const {
@@ -155,7 +161,7 @@ exports.getLeadsByScore = asyncHandler(async (req, res) => {
   const [leads, total] = await Promise.all([
     Lead.find(filter)
       .populate({ path: 'customerId', select: 'firstName email customerId' })
-      .select('_id jobId projectName businessUnit location lifecycleStatus lifecycleHistory quoteValue leadScoring updatedAt')
+      .select('_id jobId projectName businessUnit location lifecycleStatus lifecycleHistory quoteValue leadScoring updatedAt source')
       .sort({ updatedAt: -1 })
       .skip(skip)
       .limit(parsedLimit)
@@ -338,7 +344,7 @@ exports.getAiHandledLeads = asyncHandler(async (req, res) => {
   const [leads, total] = await Promise.all([
     Lead.find(filter)
       .populate({ path: 'customerId', select: 'firstName email' })
-      .select('_id jobId customerId buildingType businessUnit location lifecycleStatus leadScoring createdAt')
+      .select('_id jobId customerId buildingType businessUnit location lifecycleStatus leadScoring createdAt source')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parsedLimit)
@@ -361,7 +367,7 @@ exports.getSignedContracts = asyncHandler(async (req, res) => {
     Lead.find(filter)
       .populate({ path: 'customerId', select: 'firstName' })
       .populate({ path: 'assignedSales', select: 'name' })
-      .select('_id jobId projectName businessUnit customerId assignedSales documents lifecycleStatus')
+      .select('_id jobId projectName businessUnit customerId assignedSales documents lifecycleStatus source')
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(parsedLimit)
@@ -379,6 +385,7 @@ exports.getSignedContracts = asyncHandler(async (req, res) => {
       agreementUploadedAt: contractDoc?.uploadedAt || null,
       assignedSales: l.assignedSales,
       lifecycleStatus: l.lifecycleStatus,
+      ...leadSourceFields(l.source),
     }, l.jobId)
   })
 
@@ -397,7 +404,7 @@ exports.getTerminatedLeads = asyncHandler(async (req, res) => {
     Lead.find(filter)
       .populate({ path: 'customerId', select: 'firstName' })
       .populate({ path: 'assignedSales', select: 'name' })
-      .select('_id jobId projectName businessUnit customerId assignedSales terminatedAt terminationReason lifecycleStatus')
+      .select('_id jobId projectName businessUnit customerId assignedSales terminatedAt terminationReason lifecycleStatus source')
       .sort({ terminatedAt: -1 })
       .skip(skip)
       .limit(parsedLimit)
@@ -421,7 +428,7 @@ exports.getArchivedLeads = asyncHandler(async (req, res) => {
       .populate({ path: 'customerId', select: 'firstName email' })
       .populate({ path: 'assignedSales', select: 'name' })
       .populate({ path: 'archivedBy', select: 'name' })
-      .select('_id jobId projectName businessUnit customerId assignedSales archivedAt archiveReason lifecycleStatus isTerminated')
+      .select('_id jobId projectName businessUnit customerId assignedSales archivedAt archiveReason lifecycleStatus isTerminated source')
       .sort({ archivedAt: -1 })
       .skip(skip)
       .limit(parsedLimit)
@@ -521,12 +528,20 @@ exports.editLead = asyncHandler(async (req, res) => {
   if (updateError) return badRequest(res, updateError)
 
   let customer = null
-  if (req.body.email !== undefined || req.body.phone !== undefined || req.body.countryCode !== undefined) {
+  const touchesCustomer =
+    req.body.firstName !== undefined ||
+    req.body.lastName !== undefined ||
+    req.body.email !== undefined ||
+    req.body.phone !== undefined ||
+    req.body.countryCode !== undefined
+  if (touchesCustomer) {
     customer = await Customer.findById(lead.customerId)
     if (!customer) return notFound(res, 'Customer not found')
+    const name = applyCustomerNameUpdate(customer, req.body)
+    if (name.error) return badRequest(res, name.error)
     const contact = await applyCustomerContactUpdate(customer, req.body)
     if (contact.error) return badRequest(res, contact.error)
-    if (contact.changed) await customer.save()
+    if (name.changed || contact.changed) await customer.save()
   }
 
   if (req.body.projectName !== undefined && lead.projectName) {
@@ -640,7 +655,9 @@ exports.getLeadDetail = asyncHandler(async (req, res) => {
     customer, quotations, auditLogs, activityLogs, followUps,
     invoices, buildings, budget, recentMessages,
   ] = await Promise.all([
-    Customer.findById(lead.customerId).select('_id customerId firstName email phone company location').lean(),
+    Customer.findById(lead.customerId)
+      .select('_id customerId firstName lastName email phone company location facebookPsid')
+      .lean(),
     Quotation.find({ leadId }).sort({ versionNumber: -1, createdAt: -1 }).lean(),
     AuditLog.find({ leadId, type: { $ne: 'activity' } }).sort({ createdAt: -1 }).lean(),
     AuditLog.find({ leadId, type: 'activity' }).sort({ createdAt: -1 }).lean(),
@@ -679,6 +696,7 @@ exports.getLeadDetail = asyncHandler(async (req, res) => {
 
   return success(res, {
     lead: enrichLeadDocument(lead),
+    chatControl: buildLeadDetailChatControl(lead, customer),
     lifecycle: {
       status: lead.lifecycleStatus || '',
       history: Array.isArray(lead.lifecycleHistory) ? lead.lifecycleHistory : [],

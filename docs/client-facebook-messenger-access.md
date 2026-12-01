@@ -83,7 +83,21 @@ Until Meta approves the app for the public, only people added as an admin, devel
 
 Customers who message the Page before that approval will not get a Sam reply. We will tell you when it is ready for everyone.
 
-Facebook does not give us the person’s phone or email. The lead is created from their Messenger name. If they type a phone or email in the chat, that is stored on the lead.
+Facebook does not give us the person’s phone or email by default. We load their **Messenger profile name** when Meta allows it; otherwise Sam asks for their name in chat. If they type a phone or email in the chat, that is stored on the lead.
+
+### Getting real names in CRM (not blank / not “Facebook”)
+
+Meta only returns `first_name` / `last_name` for **customers who are not app testers** after:
+
+1. **App Review** — Advanced Access for **`pages_messaging`** (and related Page permissions).
+2. **Business Asset User Profile Access** — request Advanced Access under **App Review → Permissions and features**.
+3. **Business verification** for the Business portfolio that owns the Page.
+
+Until that is approved, only people with a **role on the Meta app** (admin / developer / tester) usually get a profile name from Graph; everyone else needs to type their name in chat.
+
+Client step-by-step for Business verification: **[client-meta-business-verification.md](./client-meta-business-verification.md)**  
+
+Full checklist (screens + token test): **[meta-messenger-user-profile-access.md](./meta-messenger-user-profile-access.md)**
 
 ---
 

@@ -26,6 +26,8 @@ const LEAD_EDIT_BODY_KEYS = [
   'numberOfBuildings',
   'lifecycleStatus',
   'notes',
+  'firstName',
+  'lastName',
   'email',
   'phone',
   'countryCode',

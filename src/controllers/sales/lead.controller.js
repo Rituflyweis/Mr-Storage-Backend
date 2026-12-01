@@ -19,7 +19,11 @@ const { withMessageSource } = require('../../utils/messageSource')
 const leadAds = require('../../services/facebook/leadAds.service')
 const { AUDIT_ACTIONS, LIFECYCLE_STAGES, CLOSED_STAGES, LEAD_TEMPERATURES, PO_RAISE_ELIGIBLE_LIFECYCLE_STAGES, PO_STATUSES } = require('../../config/constants')
 const { buildLeadCreatePayload, applyLeadUpdateFromBody, escapeRegex } = require('../../utils/leadPayload')
-const { applyCustomerContactUpdate, saveManualContactOnCustomer } = require('../../utils/customerContactUpdate')
+const {
+  applyCustomerContactUpdate,
+  applyCustomerNameUpdate,
+  saveManualContactOnCustomer,
+} = require('../../utils/customerContactUpdate')
 const {
   buildSalesLeadFilter,
   buildSalesLeadsByScoreFilter,
@@ -32,6 +36,8 @@ const {
 } = require('../../utils/staffRequestNotifications.util')
 const { setLeadLifecycleStage } = require('../../utils/leadLifecycle.util')
 const { enrichLeadDocument, withProjectIdFields } = require('../../utils/leadProjectId')
+const { leadSourceFields } = require('../../utils/leadSource')
+const { buildLeadDetailChatControl } = require('../../services/chat/chatLifecycle.service')
 const {
   normalizeBusinessUnit,
   businessUnitFields,
@@ -75,7 +81,7 @@ exports.getLeadsByScore = asyncHandler(async (req, res) => {
   const [leads, total] = await Promise.all([
     Lead.find(filter)
       .populate({ path: 'customerId', select: 'firstName email customerId' })
-      .select('_id jobId projectName businessUnit location lifecycleStatus lifecycleHistory quoteValue leadScoring updatedAt')
+      .select('_id jobId projectName businessUnit location lifecycleStatus lifecycleHistory quoteValue leadScoring updatedAt source')
       .sort({ updatedAt: -1 })
       .skip(skip)
       .limit(parsedLimit)
@@ -117,7 +123,7 @@ exports.getLeads = asyncHandler(async (req, res) => {
   const skip = (parsedPage - 1) * parsedLimit
   const [leads, total] = await Promise.all([
     Lead.find(filter)
-      .select('_id jobId projectName businessUnit customerId lifecycleStatus quoteValue leadScoring buildingType location isRaisedToPO')
+      .select('_id jobId projectName businessUnit customerId lifecycleStatus quoteValue leadScoring buildingType location isRaisedToPO source')
       .populate({ path: 'customerId', select: 'firstName email' })
       .sort({ 'assigningHistory.assignedAt': -1 })
       .skip(skip)
@@ -153,6 +159,7 @@ exports.getLeads = asyncHandler(async (req, res) => {
     location: lead.location || '',
     isRaisedToPO: lead.isRaisedToPO === true,
     nextFollowUp: nextFollowUpByLeadId.get(String(lead._id)) || null,
+    ...leadSourceFields(lead.source),
   }, lead.jobId))
 
   return success(res, { leads: normalizedLeads, total, page: parsedPage, limit: parsedLimit })
@@ -308,7 +315,7 @@ exports.getScoredLeads = asyncHandler(async (req, res) => {
 
   const [leads, total] = await Promise.all([
     Lead.find(filter)
-      .select('_id jobId projectName businessUnit customerId lifecycleStatus quoteValue leadScoring')
+      .select('_id jobId projectName businessUnit customerId lifecycleStatus quoteValue leadScoring source')
       .populate({ path: 'customerId', select: 'firstName' })
       .sort({ 'leadScoring.score': -1 })
       .skip(skip)
@@ -332,6 +339,7 @@ exports.getScoredLeads = asyncHandler(async (req, res) => {
       decisionMaker: l.leadScoring?.scoreBreakdown?.decisionMaker || null,
       projectClarity: l.leadScoring?.scoreBreakdown?.projectClarity || null,
     },
+    ...leadSourceFields(l.source),
   }, l.jobId))
 
   return success(res, { leads: result, total })
@@ -397,7 +405,7 @@ exports.getLeadDetail = asyncHandler(async (req, res) => {
     recentMessages,
   ] = await Promise.all([
     Customer.findById(lead.customerId)
-      .select('_id customerId firstName email phone company location')
+      .select('_id customerId firstName lastName email phone company location facebookPsid')
       .lean(),
 
     Quotation.find({ leadId })
@@ -493,6 +501,7 @@ exports.getLeadDetail = asyncHandler(async (req, res) => {
 
   return success(res, {
     lead: enrichedLead,
+    chatControl: buildLeadDetailChatControl(lead, customer),
     customer,
     rfq: {
       aiQuoteData: lead.aiQuoteData,
@@ -632,12 +641,20 @@ exports.editLead = asyncHandler(async (req, res) => {
   if (updateError) return badRequest(res, updateError)
 
   let customer = null
-  if (req.body.email !== undefined || req.body.phone !== undefined || req.body.countryCode !== undefined) {
+  const touchesCustomer =
+    req.body.firstName !== undefined ||
+    req.body.lastName !== undefined ||
+    req.body.email !== undefined ||
+    req.body.phone !== undefined ||
+    req.body.countryCode !== undefined
+  if (touchesCustomer) {
     customer = await Customer.findById(lead.customerId)
     if (!customer) return notFound(res, 'Customer not found')
+    const name = applyCustomerNameUpdate(customer, req.body)
+    if (name.error) return badRequest(res, name.error)
     const contact = await applyCustomerContactUpdate(customer, req.body)
     if (contact.error) return badRequest(res, contact.error)
-    if (contact.changed) await customer.save()
+    if (name.changed || contact.changed) await customer.save()
   }
 
   if (req.body.projectName !== undefined && lead.projectName) {
@@ -702,7 +719,7 @@ exports.getArchivedLeads = asyncHandler(async (req, res) => {
   const [leads, total] = await Promise.all([
     Lead.find(filter)
       .populate({ path: 'customerId', select: 'firstName email' })
-      .select('_id jobId projectName businessUnit customerId archivedAt archiveReason lifecycleStatus isTerminated')
+      .select('_id jobId projectName businessUnit customerId archivedAt archiveReason lifecycleStatus isTerminated source')
       .sort({ archivedAt: -1 })
       .skip(skip)
       .limit(parsedLimit)
@@ -1065,6 +1082,7 @@ exports.getLeadsWithPo = asyncHandler(async (req, res) => {
         poNumber: lead.poNumber || o.poNumber,
         poStatus: lead.poStatus || o.status,
         customerId: lead.customerId,
+        ...leadSourceFields(lead.source),
         po: {
           _id: o._id,
           poNumber: o.poNumber,
