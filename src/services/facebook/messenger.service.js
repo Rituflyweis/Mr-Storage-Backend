@@ -16,6 +16,7 @@ const {
   messengerMissingContactFields,
   looksLikeEmail,
   isGreetingStoredName,
+  extractEmailFromText,
 } = require('../../utils/inboundContact.util')
 const { digitsOnly } = require('../../utils/normalizePhone')
 const messengerContactFlow = require('./messengerContactFlow.service')
@@ -381,6 +382,7 @@ const handleIncoming = async (event) => {
     if (pendingConfirm.customer) customer = pendingConfirm.customer
     if (pendingConfirm.continueSam) {
       pendingAck = pendingConfirm.reply
+      customer = (await Customer.findById(customer._id)) || customer
     } else {
       await saveMessage({ lead, customer, senderType: 'ai', content: pendingConfirm.reply })
       await withMessengerTyping(psid, async () => {
@@ -418,7 +420,13 @@ const handleIncoming = async (event) => {
       messengerProjectFirst,
       projectLead: lead,
     })
-    if (needsContact || hasMeaningfulContactUpdate(out.contactUpdate)) {
+    const skipContactApply = Boolean(pendingAck)
+    const shouldApplyContact =
+      !skipContactApply &&
+      (needsContact ||
+        hasMeaningfulContactUpdate(out.contactUpdate) ||
+        (contactIncomplete && extractEmailFromText(text)))
+    if (shouldApplyContact) {
       const applied = await messengerContactFlow.applyMessengerContactFromTurn(
         customer._id,
         out.contactUpdate,

@@ -152,6 +152,7 @@ FACEBOOK MESSENGER — project is captured; collect contact now:
 - NEVER save a greeting (hi, hello, hey) as the customer's name.
 - Email: server asks YES to confirm.
 - Phone: server saves valid 10 digits automatically (+1).
+- Always answer every direct customer question in your visible text (install, concrete, delivery, timeline) — never skip questions for contact steps.
 
 On EVERY reply, CONTACT_INTERNAL before CHAT_INTERNAL:
 CONTACT_INTERNAL:{"firstName":"...","lastName":"","email":"...","phone":"...","countryCode":"+1","contactComplete":true|false}

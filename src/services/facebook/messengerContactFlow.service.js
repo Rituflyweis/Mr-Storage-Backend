@@ -12,6 +12,12 @@ const { digitsOnly } = require('../../utils/normalizePhone')
 const AFFIRMATIVE = /^(yes|yep|yeah|y|correct|confirm|confirmed|ok|okay|that's right|thats right|sure)\b/i
 const NEGATIVE = /^(no|nope|nah|n|wrong|incorrect|change|different)\b/i
 
+const isAffirmativeOnly = (text) => {
+  const t = String(text || '').trim()
+  if (!t || !AFFIRMATIVE.test(t)) return false
+  return !extractEmailFromText(t) && !extractPhoneFromText(t)
+}
+
 const INVALID_PHONE_REPLY =
   "That doesn't look like a valid phone number. Please send your 10-digit US number (for example 8315551234)."
 
@@ -229,6 +235,10 @@ const applyMessengerContactFromTurn = async (customerId, contactUpdate, customer
   const customer = await Customer.findById(customerId)
   if (!customer) return { customer: null, confirmReply: null }
 
+  if (isAffirmativeOnly(customerText)) {
+    return { customer: await Customer.findById(customerId).lean(), confirmReply: null }
+  }
+
   const { namePatch, contactBody } = buildContactPatchFromTurn(customer, contactUpdate, customerText)
 
   if (namePatch.firstName) customer.firstName = namePatch.firstName
@@ -238,21 +248,26 @@ const applyMessengerContactFromTurn = async (customerId, contactUpdate, customer
   const missingPhone = !String(customer.phone?.number || '').trim()
   const missingEmail = !String(customer.email || '').trim()
 
-  if (contactBody.email && contactBody.email !== String(customer.email || '').toLowerCase()) {
-    const taken = await findEmailTakenByOther(contactBody.email, customer._id)
+  const emailInMessage = extractEmailFromText(customerText)
+  if (
+    (contactBody.email && contactBody.email !== String(customer.email || '').toLowerCase())
+    || (emailInMessage && missingEmail && !customer.messengerContactDraft?.field)
+  ) {
+    const emailToStage = contactBody.email || emailInMessage
+    const taken = await findEmailTakenByOther(emailToStage, customer._id)
     if (taken) {
       confirmReply =
         'That email is already associated with another customer in our system. Please send a different email address.'
     } else {
-      setDraft(customer, { field: 'email', value: contactBody.email })
-      confirmReply = `Please confirm: is ${contactBody.email} the correct email? Reply YES to save or NO to change it.`
+      setDraft(customer, { field: 'email', value: emailToStage })
+      confirmReply = `Please confirm: is ${emailToStage} the correct email? Reply YES to save or NO to change it.`
     }
-  } else if (contactBody.phone && missingPhone) {
+  } else if (contactBody.phone && missingPhone && !emailInMessage) {
     const saved = await saveUsPhone(customer, contactBody.phone)
     confirmReply = saved.ok
       ? `Thanks — we've saved your phone number (${saved.label}).`
       : saved.userMessage
-  } else if (!confirmReply && !customer.messengerContactDraft?.field) {
+  } else if (!confirmReply && !customer.messengerContactDraft?.field && !emailInMessage) {
     const phoneReply = await maybeSavePhoneFromText(customer, customerText, missingPhone)
     if (phoneReply) confirmReply = phoneReply
     else if (missingEmail) {
@@ -283,4 +298,5 @@ module.exports = {
   handlePendingConfirmation,
   applyMessengerContactFromTurn,
   hasPendingDraft: (customer) => Boolean(customer?.messengerContactDraft?.field),
+  isAffirmativeOnly,
 }
