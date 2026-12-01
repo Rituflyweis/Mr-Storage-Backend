@@ -32,6 +32,11 @@ const {
 
 const SALES_FOLLOW_UP = 'Thanks — a sales representative has this conversation and will follow up with you.'
 
+/** Off until Meta grants Business Asset User Profile Access — no Graph profile calls when false. */
+const MESSENGER_GRAPH_PROFILE_LOOKUP =
+  String(process.env.MESSENGER_GRAPH_PROFILE_LOOKUP || '').toLowerCase() === 'true'
+const MESSENGER_PLACEHOLDER_FIRST_NAME = 'Facebook'
+
 const isConfigured = () =>
   Boolean(env.FACEBOOK_PAGE_ACCESS_TOKEN && env.FACEBOOK_VERIFY_TOKEN)
 
@@ -189,6 +194,7 @@ const graphGet = async (path, fields) => {
 }
 
 const fetchProfileByPsid = async (psid) => {
+  if (!MESSENGER_GRAPH_PROFILE_LOOKUP) return null
   if (!psid) return null
   try {
     const result = await graphGet(`/${encodeURIComponent(psid)}`, 'first_name,last_name,name,profile_pic')
@@ -205,6 +211,7 @@ const fetchProfileByPsid = async (psid) => {
 
 /** Message node sometimes exposes from.name when PSID profile is blocked (same App Review). */
 const fetchProfileByMessageMid = async (mid) => {
+  if (!MESSENGER_GRAPH_PROFILE_LOOKUP) return null
   if (!mid) return null
   try {
     const result = await graphGet(`/${encodeURIComponent(mid)}`, 'from{id,name}')
@@ -227,7 +234,15 @@ const resolveMessengerSenderProfile = async (psid, messageMid = '') => {
 
 /** Retry Graph name when CRM still has a placeholder name (works after App Review). */
 const refreshMessengerProfileName = async (customer, psid, messageMid = '') => {
-  if (!customer || !psid || !isPlaceholderContactName(customer.firstName)) {
+  if (!customer || !psid) return customer
+  if (!MESSENGER_GRAPH_PROFILE_LOOKUP) {
+    if (!String(customer.firstName || '').trim()) {
+      customer.firstName = MESSENGER_PLACEHOLDER_FIRST_NAME
+      await customer.save()
+    }
+    return customer
+  }
+  if (!isPlaceholderContactName(customer.firstName)) {
     return customer
   }
   const profile = await resolveMessengerSenderProfile(psid, messageMid)
@@ -243,11 +258,11 @@ const ensureCustomerAndLead = async (psid) => {
   let customer = await Customer.findOne({ facebookPsid: psid })
   let createdCustomer = false
   if (!customer) {
-    const profile = await fetchProfileByPsid(psid)
+    const profile = MESSENGER_GRAPH_PROFILE_LOOKUP ? await fetchProfileByPsid(psid) : null
     const customerId = await generateCustomerId()
     customer = await Customer.create({
       customerId,
-      firstName: profile?.firstName || '',
+      firstName: profile?.firstName || MESSENGER_PLACEHOLDER_FIRST_NAME,
       lastName: profile?.lastName || '',
       source: 'messenger',
       facebookPsid: psid,
