@@ -11,6 +11,7 @@ const {
 const {
   formatSignature,
   latestForLead,
+  refreshEnvelope,
 } = require('../../services/docusign/contractEnvelope.service')
 
 const loadUploader = async (uploadedById) => {
@@ -19,9 +20,20 @@ const loadUploader = async (uploadedById) => {
 }
 
 const respondWithAgreement = async (res, lead) => {
+  let envelope = await latestForLead(lead._id)
+  if (envelope) {
+    try {
+      envelope = await refreshEnvelope(envelope)
+      if (envelope.status === 'completed') {
+        const fresh = await Lead.findById(lead._id).select('documents').lean()
+        if (fresh?.documents) lead.documents = fresh.documents
+      }
+    } catch (err) {
+      console.error('[DocuSign] agreement refresh failed:', err.message)
+    }
+  }
   const contract = findLatestContractDocument(lead)
   const uploadedBy = await loadUploader(contract?.uploadedBy)
-  const envelope = await latestForLead(lead._id)
   return success(res, {
     ...buildAgreementPayload(lead, contract, uploadedBy),
     signature: formatSignature(envelope),
