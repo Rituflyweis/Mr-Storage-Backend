@@ -33,8 +33,6 @@ const {
   syncPlannedStartFromMessages,
 } = require('../leadQuoteReady.service')
 
-const SALES_FOLLOW_UP = 'Thanks — a sales representative has this conversation and will follow up with you.'
-
 const hasMeaningfulContactUpdate = (contactUpdate) => {
   if (!contactUpdate) return false
   if (looksLikeEmail(contactUpdate.email)) return true
@@ -388,15 +386,7 @@ const handleIncoming = async (event) => {
   }
 
   if (lead.isChatEnded) return
-  if (lead.isHandedToSales || lead.isStaffChatActive) {
-    const lastAi = await Message.findOne({ leadId: lead._id, senderType: 'ai' }).sort({ createdAt: -1 }).lean()
-    if (lastAi?.content === SALES_FOLLOW_UP) return
-    await saveMessage({ lead, customer, senderType: 'ai', content: SALES_FOLLOW_UP })
-    await withMessengerTyping(psid, async () => {
-      await sendText(psid, SALES_FOLLOW_UP)
-    })
-    return
-  }
+  if (lead.isHandedToSales || lead.isStaffChatActive) return
 
   const history = await Message.find({ leadId: lead._id })
     .sort({ createdAt: 1 })
