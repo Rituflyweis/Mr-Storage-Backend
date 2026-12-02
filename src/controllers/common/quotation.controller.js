@@ -809,7 +809,8 @@ const resolveLeadForEstimateConversion = async ({
 
   const jobNumber = String(estimate.jobNumber || "").trim();
   if (jobNumber) {
-    const leadByJobNumber = await Lead.findOne({ jobId: jobNumber })
+    const { resolveStoredJobId } = require('../../utils/leadProjectId')
+    const leadByJobNumber = await Lead.findOne({ jobId: resolveStoredJobId(jobNumber) })
       .select("_id")
       .lean();
     if (leadByJobNumber?._id) {

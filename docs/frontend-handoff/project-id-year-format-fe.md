@@ -20,16 +20,16 @@ Do not use `PRO-075` or local `UNIQ-…` temp IDs.
 | Patch `jobId` to non-year | **Rejected** |
 | Existing `PRO-*` in DB | Still old until migration is run (see below) |
 
-API fields (same value):
+API fields (display, **no FE formatter required**):
 
-- `jobId`
-- `projectId` (alias)
+- `jobId` / `projectId` — formatted for UI (e.g. `2026/12/02-001`); legacy ids unchanged (`20261165`)
+- `jobIdCanonical` — compact DB value (e.g. `20261202001`) when present; optional for integrations
 
 Optional after migration: `previousJobId` (old `PRO-075` etc.).
 
 ## FE checklist
 
-- [ ] Lead list **LEAD INFO** shows `jobId` / `projectId` from the API under client + project name.
+- [ ] Lead list **LEAD INFO** continues to bind **`jobId` / `projectId`** from the API (already slash-formatted for new ids).
 - [ ] Do **not** keep showing optimistic IDs like `UNIQ-1793…` after create — replace with response `jobId`.
 - [ ] Search/filter by project id uses `jobId` / `projectId`.
 - [ ] Do not assume `PRO-###` only.

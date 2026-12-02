@@ -10,7 +10,7 @@ const { SALES_LIFECYCLE_STAGES } = require('../config/constants')
 const { findLatestContractDocument } = require('../utils/leadAgreement')
 const { formatLifecycleStatusLabel } = require('../utils/employeeProfile.util')
 const { isInvoiceOverdue } = require('../utils/invoiceScope')
-const { withProjectIdFields, enrichLeadDocument } = require('../utils/leadProjectId')
+const { withProjectIdFields, enrichLeadDocument, resolveStoredJobId } = require('../utils/leadProjectId')
 const { buildDateFilter } = require('../utils/dateRange')
 const { buildFinancialLeadMatch } = require('../utils/financialProjectScope')
 
@@ -39,7 +39,7 @@ exports.resolveProject = async (projectIdOrJobId) => {
     .populate('assignedSales', 'name email role')
     .lean()
   if (lead) return lead
-  return Lead.findOne({ jobId: projectIdOrJobId })
+  return Lead.findOne({ jobId: resolveStoredJobId(projectIdOrJobId) })
     .populate('customerId')
     .populate('assignedSales', 'name email role')
     .lean()

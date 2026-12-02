@@ -15,6 +15,7 @@ const {
   getLatestQuotationByLead,
 } = require('../utils/quotationMargin.util')
 const { aggregateProjectExpensesByLeadMap } = require('../utils/projectExpenseAggregate.util')
+const { resolveStoredJobId, formatJobIdForDisplay } = require('../utils/leadProjectId')
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100
 
@@ -499,7 +500,7 @@ const mapAdminWipRowToLegacyDocument = (row) => {
     leadId: {
       _id: lead._id || row.leadId,
       projectName: lead.projectName || row.projectName || '',
-      jobId: lead.jobId || row.orderDetails?.orderId || '',
+      jobId: formatJobIdForDisplay(lead.jobId || row.orderDetails?.orderId || ''),
       location: lead.location || row.orderDetails?.location || '',
       customerId: lead.customerId || null,
     },
@@ -591,7 +592,7 @@ exports.resolveWip = async (idOrLeadId) => {
     .lean()
 
   if (!lead) {
-    lead = await Lead.findOne({ jobId: idOrLeadId })
+    lead = await Lead.findOne({ jobId: resolveStoredJobId(idOrLeadId) })
       .populate('customerId', 'firstName lastName email')
       .select('projectName jobId location customerId lifecycleStatus quoteValue updatedAt createdAt')
       .lean()
