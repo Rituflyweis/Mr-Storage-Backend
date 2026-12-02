@@ -19,6 +19,13 @@ const MessageSchema = new mongoose.Schema(
     },
     senderName: { type: String, default: '' },
     content:    { type: String, required: true },
+    /** Messenger / chat media (images, files) — stable URLs when S3 mirror succeeds. */
+    attachments: [{
+      type: { type: String, default: 'file' },
+      url: { type: String, required: true },
+      title: { type: String, default: '' },
+      mimeType: { type: String, default: '' },
+    }],
     isRead:     { type: Boolean, default: false },
   },
   { timestamps: true }

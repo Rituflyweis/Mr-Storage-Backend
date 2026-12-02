@@ -5,6 +5,7 @@ const Message = require('../../models/Message')
 const CallSession = require('../../models/CallSession')
 const CallTurn = require('../../models/CallTurn')
 const { messageSource } = require('../../utils/messageSource')
+const { enrichMessageForClient } = require('../../utils/messageContent.util')
 
 const assertLeadAccess = async (req, leadId) => {
   const lead = await Lead.findById(leadId)
@@ -17,25 +18,27 @@ const assertLeadAccess = async (req, leadId) => {
   return { lead }
 }
 
-const mapMessage = (m) => ({
-  messageId: m._id,
-  senderType: m.senderType,
-  senderName:
-    m.senderType === 'sales'
-      ? m.senderId?.name || m.senderName || 'Sales'
-      : m.senderType === 'admin'
-        ? m.senderId?.name || m.senderName || 'Admin'
-        : m.senderType === 'ai'
-          ? 'Sam'
-          : m.senderName || undefined,
-  content: m.content,
-  createdAt: m.createdAt,
-  isRead: Boolean(m.isRead),
-  origin: m.origin || 'chat',
-  ...messageSource(m.origin),
-  callSessionId: m.callSessionId || null,
-  channel: m.channel || 'project',
-})
+const mapMessage = (m) =>
+  enrichMessageForClient({
+    messageId: m._id,
+    senderType: m.senderType,
+    senderName:
+      m.senderType === 'sales'
+        ? m.senderId?.name || m.senderName || 'Sales'
+        : m.senderType === 'admin'
+          ? m.senderId?.name || m.senderName || 'Admin'
+          : m.senderType === 'ai'
+            ? 'Sam'
+            : m.senderName || undefined,
+    content: m.content,
+    attachments: m.attachments,
+    createdAt: m.createdAt,
+    isRead: Boolean(m.isRead),
+    origin: m.origin || 'chat',
+    ...messageSource(m.origin),
+    callSessionId: m.callSessionId || null,
+    channel: m.channel || 'project',
+  })
 
 /**
  * GET /api/{admin|sales}/leads/:leadId/transcripts
@@ -72,7 +75,7 @@ exports.getLeadTranscripts = asyncHandler(async (req, res) => {
         })
           .sort({ createdAt: 1 })
           .populate('senderId', 'name')
-          .select('senderType senderId senderName content createdAt isRead origin callSessionId channel')
+          .select('senderType senderId senderName content attachments createdAt isRead origin callSessionId channel')
           .lean()
       : Promise.resolve(null),
     wantCall

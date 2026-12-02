@@ -21,6 +21,8 @@ const {
 } = require('../../utils/inboundContact.util')
 const { digitsOnly } = require('../../utils/normalizePhone')
 const messengerContactFlow = require('./messengerContactFlow.service')
+const { ingestMessengerAttachments } = require('./messengerAttachment.service')
+const { enrichMessageForClient, formatMessageForAiHistory } = require('../../utils/messageContent.util')
 const { syncLeadBuildings } = require('../leadBuilding.service')
 const {
   isRequirementsGatheredFromChat,
@@ -317,13 +319,14 @@ const ensureCustomerAndLead = async (psid) => {
   return { customer, lead, createdCustomer }
 }
 
-const saveMessage = async ({ lead, customer, senderType, content, facebookMid }) => {
+const saveMessage = async ({ lead, customer, senderType, content, facebookMid, attachments = [] }) => {
   const message = await Message.create({
     leadId: lead._id,
     customerId: customer._id,
     senderType,
     content,
     origin: 'messenger',
+    attachments: Array.isArray(attachments) ? attachments : [],
     ...(facebookMid ? { facebookMid } : {}),
     senderName:
       senderType === 'customer'
@@ -331,16 +334,17 @@ const saveMessage = async ({ lead, customer, senderType, content, facebookMid })
         : 'Sam',
   })
   if (global.io) {
-    const payload = {
+    const payload = enrichMessageForClient({
       _id: message._id,
       senderType,
       content,
+      attachments: message.attachments,
       createdAt: message.createdAt,
       leadId: lead._id,
       origin: 'messenger',
       source: 'facebook',
       sourceLabel: 'Facebook',
-    }
+    })
     global.io.of('/admin').to(`lead:${lead._id}`).emit('new_message', payload)
     global.io.of('/admin').to('admin_room').emit('new_customer_message', {
       leadId: lead._id,
@@ -350,19 +354,27 @@ const saveMessage = async ({ lead, customer, senderType, content, facebookMid })
   return message
 }
 
-const incomingText = (event) => {
-  if (event?.message?.is_echo) return ''
+const parseIncomingMessengerMessage = (event) => {
+  if (event?.message?.is_echo) return { text: '', rawAttachments: [] }
   const text = String(event?.message?.text || event?.postback?.title || '').trim()
-  if (text) return text
-  if (event?.message?.attachments?.length) return '[Sent an attachment]'
+  const rawAttachments = Array.isArray(event?.message?.attachments) ? event.message.attachments : []
+  return { text, rawAttachments }
+}
+
+const customerMessageContent = (text, attachments) => {
+  const body = String(text || '').trim()
+  if (body) return body
+  if (attachments?.length) return '[Sent an attachment]'
   return ''
 }
 
 const handleIncoming = async (event) => {
   const psid = String(event?.sender?.id || '').trim()
-  const text = incomingText(event)
+  const { text, rawAttachments } = parseIncomingMessengerMessage(event)
+  const attachments = await ingestMessengerAttachments(rawAttachments)
+  const content = customerMessageContent(text, attachments)
   const mid = String(event?.message?.mid || '')
-  if (!psid || !text) return
+  if (!psid || !content) return
   if (env.FACEBOOK_PAGE_ID && String(event?.recipient?.id || '') !== env.FACEBOOK_PAGE_ID) return
   if (mid) {
     const duplicate = await Message.findOne({ facebookMid: mid }).select('_id').lean()
@@ -375,9 +387,16 @@ const handleIncoming = async (event) => {
   await customerPresence.markMessengerActive(customer._id, lead._id).catch((err) => {
     console.warn('[Messenger] presence:', err.message)
   })
-  await saveMessage({ lead, customer, senderType: 'customer', content: text, facebookMid: mid || null })
+  await saveMessage({
+    lead,
+    customer,
+    senderType: 'customer',
+    content,
+    attachments,
+    facebookMid: mid || null,
+  })
 
-  const pendingConfirm = await messengerContactFlow.handlePendingConfirmation(customer, text)
+  const pendingConfirm = await messengerContactFlow.handlePendingConfirmation(customer, text || content)
   let pendingAck = null
   if (pendingConfirm.handled) {
     if (pendingConfirm.customer) customer = pendingConfirm.customer
@@ -398,8 +417,14 @@ const handleIncoming = async (event) => {
 
   const history = await Message.find({ leadId: lead._id })
     .sort({ createdAt: 1 })
-    .select('senderType content createdAt')
+    .select('senderType content createdAt attachments')
     .lean()
+    .then((rows) =>
+      rows.map((row) => ({
+        ...row,
+        content: formatMessageForAiHistory(row),
+      })),
+    )
 
   let visible = ''
   let quoteReadyData
@@ -426,12 +451,12 @@ const handleIncoming = async (event) => {
       !skipContactApply &&
       (needsContact ||
         hasMeaningfulContactUpdate(out.contactUpdate) ||
-        (contactIncomplete && messageVolunteersContact(text)))
+        (contactIncomplete && messageVolunteersContact(text || content)))
     if (shouldApplyContact) {
       const applied = await messengerContactFlow.applyMessengerContactFromTurn(
         customer._id,
         out.contactUpdate,
-        text,
+        text || content,
       )
       if (applied.customer) customer = applied.customer
       if (applied.confirmReply) {

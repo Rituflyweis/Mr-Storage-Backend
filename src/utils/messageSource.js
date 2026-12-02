@@ -5,10 +5,12 @@ const messageSource = (origin) => {
   return { source: 'website', sourceLabel: 'Website' }
 }
 
+const { enrichMessageForClient } = require('./messageContent.util')
+
 const withMessageSource = (message) => {
   if (!message) return message
   const origin = message.origin || 'chat'
-  return { ...message, origin, ...messageSource(origin) }
+  return enrichMessageForClient({ ...message, origin, ...messageSource(origin) })
 }
 
 module.exports = { messageSource, withMessageSource }

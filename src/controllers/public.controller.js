@@ -18,6 +18,7 @@ const { success, badRequest } = require('../utils/apiResponse')
 const asyncHandler = require('../utils/asyncHandler')
 const { alertPlantUsersForLead } = require('../utils/notifyPlantUsers')
 const { messageSource } = require('../utils/messageSource')
+const { enrichMessageForClient } = require('../utils/messageContent.util')
 const { AUDIT_ACTIONS, CLOSED_STAGES } = require('../config/constants')
 const env = require('../config/env')
 
@@ -197,27 +198,29 @@ exports.getChatHistory = asyncHandler(async (req, res) => {
     Message.find({ leadId, origin: { $ne: 'call' } })
       .sort({ createdAt: 1 })
       .populate('senderId', 'name')
-      .select('senderType senderId content createdAt isRead origin callSessionId')
+      .select('senderType senderId content attachments createdAt isRead origin callSessionId')
       .lean(),
     CallSession.find({ leadId, unknownCaller: { $ne: true } })
       .sort({ createdAt: 1 })
       .lean(),
   ])
 
-  const mapRow = (m) => ({
-    senderType: m.senderType,
-    content: m.content,
-    createdAt: m.createdAt,
-    isRead: m.isRead,
-    origin: m.origin || 'chat',
-    ...messageSource(m.origin),
-    callSessionId: m.callSessionId || null,
-    senderName: m.senderType === 'sales'
-      ? m.senderId?.name || 'Sales'
-      : m.senderType === 'admin'
-        ? m.senderId?.name || 'Admin'
-        : undefined,
-  })
+  const mapRow = (m) =>
+    enrichMessageForClient({
+      senderType: m.senderType,
+      content: m.content,
+      attachments: m.attachments,
+      createdAt: m.createdAt,
+      isRead: m.isRead,
+      origin: m.origin || 'chat',
+      ...messageSource(m.origin),
+      callSessionId: m.callSessionId || null,
+      senderName: m.senderType === 'sales'
+        ? m.senderId?.name || 'Sales'
+        : m.senderType === 'admin'
+          ? m.senderId?.name || 'Admin'
+          : undefined,
+    })
 
   const chatMessages = messages.map(mapRow)
   const sessionIds = callSessions.map((s) => s._id)
