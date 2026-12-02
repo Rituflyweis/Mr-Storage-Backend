@@ -17,6 +17,7 @@ const {
   looksLikeEmail,
   isGreetingStoredName,
   extractEmailFromText,
+  messageVolunteersContact,
 } = require('../../utils/inboundContact.util')
 const { digitsOnly } = require('../../utils/normalizePhone')
 const messengerContactFlow = require('./messengerContactFlow.service')
@@ -425,7 +426,7 @@ const handleIncoming = async (event) => {
       !skipContactApply &&
       (needsContact ||
         hasMeaningfulContactUpdate(out.contactUpdate) ||
-        (contactIncomplete && extractEmailFromText(text)))
+        (contactIncomplete && messageVolunteersContact(text)))
     if (shouldApplyContact) {
       const applied = await messengerContactFlow.applyMessengerContactFromTurn(
         customer._id,
@@ -468,8 +469,7 @@ const handleIncoming = async (event) => {
     if (fresh?.isStaffChatActive || fresh?.isHandedToSales) return
 
     if (pendingAck) {
-      await saveMessage({ lead, customer, senderType: 'ai', content: pendingAck })
-      await sendText(psid, pendingAck)
+      visible = visible ? `${pendingAck}\n\n${visible}` : pendingAck
     }
     await saveMessage({ lead, customer, senderType: 'ai', content: visible })
     await sendText(psid, visible)

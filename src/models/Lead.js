@@ -209,7 +209,7 @@ LeadSchema.pre('aggregate', function (next) {
 LeadSchema.pre('save', async function (next) {
   syncLeadScoringTemperature(this.leadScoring)
 
-  // Always use YYYY### project IDs (2026001…). Ignore client/legacy PRO-/UNIQ- on create.
+  // YYYYMMDD### project IDs (20261202001…); legacy YYYY### still valid. Ignore PRO-/UNIQ- on create.
   const generateJobId = require('../utils/generateJobId')
   const { isYearFormatJobId } = generateJobId
   if (this.isNew) {
@@ -220,7 +220,7 @@ LeadSchema.pre('save', async function (next) {
     if (!isYearFormatJobId(this.jobId)) {
       return next(
         new Error(
-          'jobId must use year format YYYY### (e.g. 2026001). Legacy PRO-/custom IDs are not allowed.',
+          'jobId must use YYYYMMDD### (e.g. 20261202001) or legacy YYYY###. PRO-/custom IDs are not allowed.',
         ),
       )
     }

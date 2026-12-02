@@ -3,7 +3,7 @@ const { leadSourceFields } = require('./leadSource')
 
 /**
  * FE may use either `jobId` or `projectId` — both are the lead's project id
- * (year format like 2026001 / 2026240). Always prefer API `jobId`/`projectId`;
+ * (YYYYMMDD### like 20261202001, or legacy 2026001). Prefer API `jobId`/`projectId`;
  * never show local optimistic IDs (UNIQ-*).
  */
 const resolveJobId = (leadOrJobId) => {

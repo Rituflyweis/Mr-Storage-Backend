@@ -130,14 +130,15 @@ Lists, exports, plant/construction filters: [frontend-project-business-unit-api.
 
 ---
 
-## 5 — Project naming format (year + sequence)
+## 5 — Project naming format (date + daily sequence)
 
-**Product:** Consistent automatic project IDs per calendar year.
+**Product:** Consistent automatic project IDs tied to **create date** (business timezone).
 
 **Behaviour (all projects):**
 
-- Format: **`YYYY` + 3-digit sequence** (resets each year in business timezone).
-- Examples: `2026001`, `2026002`, … `2026240` (not `PRO-042` / not local `UNIQ-*`).
+- Format: **`YYYYMMDD` + 3-digit sequence** (resets each calendar day in `PROJECT_ID_TIMEZONE`, default US Eastern).
+- Examples: `20261201001`, `20261202001` (legacy `2026001` style IDs may still exist).
+- UI may display as **YYYY/MM/DD** + sequence; API stores compact `jobId` / `projectId`.
 - Assigned on create via `Lead` pre-save → `generateJobId()`. Client-sent `PRO-` / `UNIQ-` / other non-year values are **ignored** and replaced.
 - Updates that set a non-year `jobId` are rejected.
 - `projectId` in API responses is an **alias** of `jobId`.

@@ -1,19 +1,21 @@
-# Project ID year format (`2026001`) — FE handoff
+# Project ID format (`20261202001`) — FE handoff
 
 > Related: Customers list hides bulk-import stubs — see `docs/frontend-account-customers-api.md` (same rules now on Admin/Sales Customers).
 
 
 ## Requirement
 
-Project IDs must be consistent year format: **`202601` / `2026001` style** (`YYYY` + sequence), not `PRO-075` and not local `UNIQ-…` temp IDs.
+Project IDs use the **project create date** in US Eastern (`PROJECT_ID_TIMEZONE`): **`YYYYMMDD` + daily sequence** (e.g. `20261202001` for the first lead on 2 Dec 2026). Show as **`YYYY/MM/DD`** + sequence in the UI if helpful (`2026/12/02-001`).
 
-Live examples: `2026236`, `2026237`, … `2026240`.
+Legacy rows may still show old **`YYYY` + yearly sequence** (`20261165`) — those digits after the year are **not** a month; they are an old counter (which is why November appeared in December).
+
+Do not use `PRO-075` or local `UNIQ-…` temp IDs.
 
 ## Backend behaviour (fixed)
 
 | Case | Behaviour |
 |------|-----------|
-| New lead/project | Always assigns `YYYY###` (e.g. `2026241`) |
+| New lead/project | Assigns `YYYYMMDD###` (e.g. `20261202001`) |
 | Create body sends `jobId: "PRO-…"` / `UNIQ-…` | **Ignored** — year ID still assigned |
 | Patch `jobId` to non-year | **Rejected** |
 | Existing `PRO-*` in DB | Still old until migration is run (see below) |
