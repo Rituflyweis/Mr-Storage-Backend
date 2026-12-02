@@ -78,6 +78,25 @@ const isYearFormatJobId = (value) => {
   return year >= 2000 && year <= 2100
 }
 
+/** Display in admin/sales UIs: `20261202001` → `2026/12/02-001`; legacy ids unchanged. */
+const formatJobIdForDisplay = (jobId) => {
+  const s = String(jobId || '').trim()
+  if (!s || !isDateFormatJobId(s)) return s
+  const match = s.match(DATE_JOB_ID_REGEX)
+  if (!match) return s
+  const [, year, month, day, seq] = match
+  return `${year}/${month}/${day}-${seq}`
+}
+
+/** Map UI/search input back to compact DB `jobId` when slashes/dash format is used. */
+const compactJobIdFromDisplay = (value) => {
+  const s = String(value || '').trim()
+  if (!s) return s
+  const slash = s.match(/^(\d{4})\/(\d{2})\/(\d{2})-(\d+)$/)
+  if (slash) return `${slash[1]}${slash[2]}${slash[3]}${slash[4]}`
+  return s
+}
+
 const generateJobId = async (date = new Date()) => {
   const Lead = require('../models/Lead')
   const datePrefix = getProjectIdDatePrefix(date)
@@ -101,3 +120,5 @@ module.exports.isYearFormatJobId = isYearFormatJobId
 module.exports.isDateFormatJobId = isDateFormatJobId
 module.exports.YEAR_JOB_ID_REGEX = YEAR_JOB_ID_REGEX
 module.exports.DATE_JOB_ID_REGEX = DATE_JOB_ID_REGEX
+module.exports.formatJobIdForDisplay = formatJobIdForDisplay
+module.exports.compactJobIdFromDisplay = compactJobIdFromDisplay

@@ -4,6 +4,8 @@ const { LEAD_TEMPERATURES, resolveLeadTemperatureFromScore } = require('../confi
 const { buildActiveLeadMatch } = require('./activeLeadScope')
 const { applyBusinessUnitFilter, businessUnitFields } = require('./businessUnit')
 const { leadSourceFields } = require('./leadSource')
+const { formatJobIdForDisplay } = require('./leadProjectId')
+const { compactJobIdFromDisplay } = require('./generateJobId')
 
 // buildDateFilter only understands explicit startDate/endDate — a quick-filter pill sending
 // `period=today` (the convention already used on the Account Dashboard) was silently ignored
@@ -111,13 +113,16 @@ const buildLeadsByScoreFilter = async (query = {}, { assignedSales } = {}) => {
   }
 
   if (query.search && query.search.trim()) {
-    const regex = new RegExp(query.search.trim(), 'i')
+    const raw = query.search.trim()
+    const regex = new RegExp(raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
+    const compact = compactJobIdFromDisplay(raw)
+    const jobIdMatch = compact !== raw ? [{ jobId: regex }, { jobId: new RegExp(compact.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') }] : [{ jobId: regex }]
     const matchingCustomerIds = await Customer.find({
       $or: [{ firstName: regex }, { email: regex }, { customerId: regex }],
     }).distinct('_id')
     filter.$or = [
       { projectName: regex },
-      { jobId: regex },
+      ...jobIdMatch,
       { customerId: { $in: matchingCustomerIds } },
     ]
   }
@@ -135,11 +140,13 @@ const mapLeadByScoreRow = (lead) => {
   const temperature = lead.leadScoring?.temperature
     ?? resolveLeadTemperatureFromScore(score)
 
-  const jobId = lead.jobId || ''
+  const jobIdCanonical = lead.jobId || ''
+  const jobId = formatJobIdForDisplay(jobIdCanonical)
   return {
     leadId: lead._id,
     jobId,
     projectId: jobId,
+    jobIdCanonical,
     customerName: lead.customerId?.firstName || '',
     projectName: lead.projectName || '',
     ...businessUnitFields(lead),

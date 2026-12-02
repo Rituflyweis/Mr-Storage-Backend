@@ -1,5 +1,6 @@
 const mongoose = require('mongoose')
 const Lead = require('../models/Lead')
+const { resolveStoredJobId } = require('./leadProjectId')
 
 const resolveLeadByProjectRef = async (projectRef) => {
   const ref = String(projectRef || '').trim()
@@ -10,7 +11,7 @@ const resolveLeadByProjectRef = async (projectRef) => {
     if (byId) return byId
   }
 
-  return Lead.findOne({ jobId: ref })
+  return Lead.findOne({ jobId: resolveStoredJobId(ref) })
 }
 
 module.exports = {
