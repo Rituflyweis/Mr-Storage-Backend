@@ -136,7 +136,11 @@ async function main() {
 
   // ── Smoke: each generator returns a string matching expected pattern ───────
   const smokeTests = [
-    ['generateJobId', generateJobId, /^\d{4}\d{3,}$/],
+    [
+      'generateJobId',
+      generateJobId,
+      /^(\d{8}\d{3,}|\d{4}\d{3,})$/, // YYYYMMDD### or legacy YYYY###
+    ],
     ['generateVendorCode', generateVendorCode, /^VND-\d{4,}$/],
     ['generateCarrierCode', generateCarrierCode, /^CAR-\d{4,}$/],
     ['generateInvoiceNumber', generateInvoiceNumber, /^INV-\d{4,}$/],

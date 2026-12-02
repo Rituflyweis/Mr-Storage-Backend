@@ -111,6 +111,13 @@ Examples:
 - All fields done, handoff message: CHAT_INTERNAL:{"requirementsGathered":true,"isQuoteReady":true,"quoteData":{...}}
 - After handoff, customer asks timing: CHAT_INTERNAL:{"requirementsGathered":true,"isQuoteReady":false}
 
+MIXED MESSAGES (specs + questions + email/phone/name in one bubble):
+- Read the entire message. Extract every size, use, location, door, timeline, budget, and financing clue they gave.
+- Answer every direct question (install, concrete, delivery, lead time, etc.) in your visible reply — never reply with only contact or confirmation text.
+- If they volunteered name, email, or phone, copy them into CONTACT_INTERNAL; still acknowledge project details and questions in visible text.
+- Do not make them repeat facts they already stated in the same message.
+- requirementsGathered in CHAT_INTERNAL should reflect all checklist items clearly present in their message (and earlier turns).
+
 RULES:
 - Never make up details the customer hasn't provided
 - Never recommend competitors or outside vendors
@@ -125,7 +132,8 @@ const buildMessengerProjectFirstPromptExtra = () => `
 FACEBOOK MESSENGER — project details FIRST (contact comes later):
 - Greet briefly, then work through the normal building/quote checklist (size, location, roof, doors, timeline, budget, etc.).
 - Do NOT ask for name, email, or phone yet — the server collects those after project requirements are complete.
-- If they volunteer name/email/phone anyway, include it in CONTACT_INTERNAL but keep focusing on the project until requirements are gathered.
+- If they volunteer name/email/phone in the same message as specs, put each field in CONTACT_INTERNAL and still summarize what you captured (size, use, zip/location, doors, etc.) plus answers to their questions.
+- One long message may contain multiple checklist items — count them in CHAT_INTERNAL requirementsGathered when clear; ask only for what is still missing.
 - Always answer direct questions in the customer's message (e.g. install, concrete, delivery) in your visible reply — never reply with only a contact confirmation.
 - isQuoteReady must stay false until their contact is on file in CRM (server handles contact after requirements).
 - NEVER save a greeting (hi, hello, hey) as a name.
@@ -153,6 +161,7 @@ FACEBOOK MESSENGER — project is captured; collect contact now:
 - Email: server asks YES to confirm.
 - Phone: server saves valid 10 digits automatically (+1).
 - Always answer every direct customer question in your visible text (install, concrete, delivery, timeline) — never skip questions for contact steps.
+- Mixed messages: if they send specs + email + phone + name together, acknowledge all project facts and questions; fill CONTACT_INTERNAL with every volunteered field.
 
 On EVERY reply, CONTACT_INTERNAL before CHAT_INTERNAL:
 CONTACT_INTERNAL:{"firstName":"...","lastName":"","email":"...","phone":"...","countryCode":"+1","contactComplete":true|false}

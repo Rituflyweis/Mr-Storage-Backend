@@ -244,46 +244,51 @@ const applyMessengerContactFromTurn = async (customerId, contactUpdate, customer
   if (namePatch.firstName) customer.firstName = namePatch.firstName
   if (namePatch.lastName) customer.lastName = namePatch.lastName
 
-  let confirmReply = null
+  const replyParts = []
   const missingPhone = !String(customer.phone?.number || '').trim()
   const missingEmail = !String(customer.email || '').trim()
-
   const emailInMessage = extractEmailFromText(customerText)
-  if (
-    (contactBody.email && contactBody.email !== String(customer.email || '').toLowerCase())
-    || (emailInMessage && missingEmail && !customer.messengerContactDraft?.field)
-  ) {
-    const emailToStage = contactBody.email || emailInMessage
+  const draftActive = Boolean(customer.messengerContactDraft?.field)
+
+  const stageEmail = async (emailToStage) => {
     const taken = await findEmailTakenByOther(emailToStage, customer._id)
     if (taken) {
-      confirmReply =
-        'That email is already associated with another customer in our system. Please send a different email address.'
-    } else {
-      setDraft(customer, { field: 'email', value: emailToStage })
-      confirmReply = `Please confirm: is ${emailToStage} the correct email? Reply YES to save or NO to change it.`
+      replyParts.push(
+        'That email is already associated with another customer in our system. Please send a different email address.',
+      )
+      return
     }
-  } else if (contactBody.phone && missingPhone && !emailInMessage) {
-    const saved = await saveUsPhone(customer, contactBody.phone)
-    confirmReply = saved.ok
-      ? `Thanks — we've saved your phone number (${saved.label}).`
-      : saved.userMessage
-  } else if (!confirmReply && !customer.messengerContactDraft?.field && !emailInMessage) {
-    const phoneReply = await maybeSavePhoneFromText(customer, customerText, missingPhone)
-    if (phoneReply) confirmReply = phoneReply
-    else if (missingEmail) {
-      const em = extractEmailFromText(customerText)
-      if (em && !extractPhoneFromText(customerText)) {
-        const taken = await findEmailTakenByOther(em, customer._id)
-        if (taken) {
-          confirmReply =
-            'That email is already associated with another customer in our system. Please send a different email address.'
-        } else {
-          setDraft(customer, { field: 'email', value: em })
-          confirmReply = `Please confirm: is ${em} the correct email? Reply YES to save or NO to change it.`
-        }
-      }
-    }
+    setDraft(customer, { field: 'email', value: emailToStage })
+    replyParts.push(
+      `Please confirm: is ${emailToStage} the correct email? Reply YES to save or NO to change it.`,
+    )
   }
+
+  const emailToStage =
+    (contactBody.email && contactBody.email !== String(customer.email || '').toLowerCase()
+      ? contactBody.email
+      : '') || (emailInMessage && missingEmail && !draftActive ? emailInMessage : '')
+
+  if (emailToStage) {
+    await stageEmail(emailToStage)
+  } else if (missingEmail && !draftActive) {
+    const em = extractEmailFromText(customerText)
+    if (em) await stageEmail(em)
+  }
+
+  if (contactBody.phone && missingPhone) {
+    const saved = await saveUsPhone(customer, contactBody.phone)
+    if (saved.ok) {
+      replyParts.push(`Thanks — we've saved your phone number (${saved.label}).`)
+    } else {
+      replyParts.push(saved.userMessage)
+    }
+  } else if (missingPhone) {
+    const phoneReply = await maybeSavePhoneFromText(customer, customerText, missingPhone)
+    if (phoneReply) replyParts.push(phoneReply)
+  }
+
+  const confirmReply = replyParts.length ? replyParts.join('\n\n') : null
 
   if (customer.isModified() || customer.messengerContactDraft) {
     await customer.save()

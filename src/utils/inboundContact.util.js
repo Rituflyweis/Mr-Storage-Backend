@@ -32,9 +32,33 @@ const extractEmailFromText = (text) => {
   return match ? match[0].toLowerCase() : ''
 }
 
+const PHONE_IN_TEXT_RE = [
+  /\b(?:\+?1[-.\s]?)?\(?(\d{3})\)?[-.\s]?(\d{3})[-.\s]?(\d{4})\b/,
+  /\b(\d{3})[-.\s](\d{3})[-.\s](\d{4})\b/,
+]
+
 /** US only: exactly 10-digit national number stored with countryCode +1. */
 const extractPhoneFromText = (text) => {
-  const digits = digitsOnly(text)
+  const t = String(text || '').trim()
+  if (!t) return null
+
+  for (const re of PHONE_IN_TEXT_RE) {
+    const match = t.match(re)
+    if (!match) continue
+    const national = digitsOnly(match[0])
+    if (national.length === 10 || (national.length === 11 && national.startsWith('1'))) {
+      const num = national.length === 11 ? national.slice(1) : national
+      return { number: num, countryCode: '+1' }
+    }
+  }
+
+  const hasEmail = Boolean(extractEmailFromText(t))
+  const looksLikeBuildingSpec = t.length > 50 && /\d+\s*[x×]\s*\d+/i.test(t)
+  if (hasEmail || looksLikeBuildingSpec || t.length > 80) {
+    return null
+  }
+
+  const digits = digitsOnly(t)
   if (!digits) return null
   let national = digits
   if (national.length === 11 && national.startsWith('1')) {
@@ -109,17 +133,58 @@ const shouldCollectMessengerContact = (lead, customer) => {
   return false
 }
 
+const NAME_WORD = /^[a-zA-Z][a-zA-Z'.-]*$/
+
+/** Sign-off / intro patterns in long Messenger bubbles (e.g. "thanks Scott", "I'm Jane Doe"). */
+const extractVolunteeredNameFromText = (text) => {
+  const t = String(text || '').trim()
+  if (!t) return null
+
+  const patterns = [
+    /(?:thanks|thank you|thx|regards|cheers)[,.]?\s+([A-Za-z][A-Za-z'.-]*(?:\s+[A-Za-z][A-Za-z'.-]*)?)\s*$/i,
+    /(?:^|\s)(?:i'?m|i am|my name is|this is)\s+([A-Za-z][A-Za-z'.-]*(?:\s+[A-Za-z][A-Za-z'.-]*){0,3})\b/i,
+    /(?:^|\n)\s*[-–]\s*([A-Za-z][A-Za-z'.-]*(?:\s+[A-Za-z][A-Za-z'.-]*)?)\s*$/i,
+  ]
+
+  for (const re of patterns) {
+    const m = t.match(re)
+    if (!m?.[1]) continue
+    const candidate = m[1].trim()
+    const words = candidate.split(/\s+/).filter(Boolean)
+    if (!words.length || words.length > 4) continue
+    if (words.some((w) => isGreetingStoredName(w))) continue
+    if (!words.every((w) => NAME_WORD.test(w))) continue
+    return splitPersonName(candidate)
+  }
+  return null
+}
+
 /** When Sam didn't parse a name but the user sent a short name-like reply. */
 const inferNameFromMessage = (text) => {
   const t = String(text || '').trim()
-  if (!t || t.length > 80) return null
+  if (!t) return null
+
+  const fromLong = extractVolunteeredNameFromText(t)
+  if (fromLong?.firstName) return fromLong
+
+  if (t.length > 80) return null
   if (t.includes('@') || extractEmailFromText(t) || extractPhoneFromText(t)) return null
   if (/\d/.test(t)) return null
   const words = t.split(/\s+/).filter(Boolean)
   if (words.length < 1 || words.length > 5) return null
   if (words.length === 1 && isGreetingStoredName(words[0])) return null
-  if (!words.every((w) => /^[a-zA-Z][a-zA-Z'.-]*$/.test(w))) return null
+  if (!words.every((w) => NAME_WORD.test(w))) return null
   return splitPersonName(t)
+}
+
+/** Any contact clue in a single customer bubble (project-first or contact phase). */
+const messageVolunteersContact = (text) => {
+  const t = String(text || '').trim()
+  if (!t) return false
+  if (extractEmailFromText(t)) return true
+  if (extractPhoneFromText(t)) return true
+  if (inferNameFromMessage(t)?.firstName) return true
+  return false
 }
 
 /**
@@ -199,5 +264,7 @@ module.exports = {
   shouldCollectMessengerContact,
   messengerMissingContactFields,
   inferNameFromMessage,
+  extractVolunteeredNameFromText,
+  messageVolunteersContact,
   buildContactPatchFromTurn,
 }
