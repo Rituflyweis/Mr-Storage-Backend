@@ -4,6 +4,7 @@ const Customer = require('../../models/Customer')
 const chatLifecycle = require('../chat/chatLifecycle.service')
 const staffPresence = require('./staffPresence.service')
 const messenger = require('../facebook/messenger.service')
+const { enrichMessageForClient } = require('../../utils/messageContent.util')
 
 const assertStaffCanAccessLead = async (socket, lead) => {
   const isSales = socket.user.role === 'sales'
@@ -98,18 +99,19 @@ const adminHandler = (socket, adminNS) => {
         ...(isMessenger ? { origin: 'messenger' } : {}),
       })
 
-      const payload = {
+      const payload = enrichMessageForClient({
         _id: msg._id,
         senderType,
         senderId: socket.user._id,
         senderName: socket.user.name,
         content: msg.content,
+        attachments: msg.attachments,
         createdAt: msg.createdAt,
         leadId,
         origin: msg.origin,
         source: isMessenger ? 'facebook' : 'website',
         sourceLabel: isMessenger ? 'Facebook' : 'Website',
-      }
+      })
 
       if (isMessenger) {
         try {

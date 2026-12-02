@@ -44,7 +44,13 @@ Every chat message row (REST and sockets) should include:
 | `senderType` | `"customer"` \| `"ai"` \| `"admin"` \| `"sales"` | Unchanged |
 | `senderName` | string | e.g. customer first name, **Sam**, staff name |
 | `content` | string | Message body |
+| `attachments` | array | `{ type, url, title?, mimeType? }[]` — images/files from Messenger (render `image` as `<img>`; `file`/`video` as open link) |
+| `links` | string[] | `http(s)` URLs parsed from `content` — render as clickable anchors |
 | `createdAt` | ISO date | |
+
+**Attachments:** When `attachments.length > 0`, show media even if `content` is `[Sent an attachment]`. Hide the placeholder when you render the attachment.
+
+**Links:** Auto-linkify `links` or split `content` on URLs; open in new tab (`rel="noopener noreferrer"`).
 
 **Example — Facebook customer + Sam**
 
