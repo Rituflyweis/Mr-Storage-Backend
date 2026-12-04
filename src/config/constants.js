@@ -20,7 +20,8 @@ const CUSTOMER_DOCUMENT_CATEGORIES = [
 ];
 
 /**
- * Score bands aligned with lead list presets `50_80` (warm) and `80_100` (hot).
+ * Temperature colors / breakdown (not identical to list filter presets).
+ * List presets use inclusive UI bands `0_30`, `30_50`, `50_80`, `80_100` (score 80 is in both `50_80` and `80_100`).
  * cold 0–49 | warm 50–79 | hot 80–100
  */
 const LEAD_SCORE_TEMPERATURE_BANDS = {
