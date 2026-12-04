@@ -11,13 +11,18 @@ const {
   parseLeadScoreRangeQuery,
   LEAD_SCORE_RANGE_PRESETS,
 } = require('./leadScoreRange.util')
+const {
+  LEAD_SCORING_RULES_SUMMARY,
+  attachHoverToPreset,
+} = require('./leadScoringDisplay.util')
 
 /** Meta for list APIs — presets + what query applied. */
 const leadListScoreFilterMeta = (query = {}) => {
   const parsed = parseLeadScoreRangeQuery(query)
   return {
-    scoreRangePresets: LEAD_SCORE_RANGE_PRESETS,
+    scoreRangePresets: LEAD_SCORE_RANGE_PRESETS.map(attachHoverToPreset),
     scoreRangeApplied: parsed.error ? null : parsed.applied || null,
+    scoringRules: LEAD_SCORING_RULES_SUMMARY,
   }
 }
 
