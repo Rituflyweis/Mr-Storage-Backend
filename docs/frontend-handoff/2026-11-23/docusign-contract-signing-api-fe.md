@@ -4,6 +4,8 @@
 **Panels:** Admin, Sales, Customer  
 **Flow:** Email signing. The customer signs on DocuSign’s site. This app stores status and, when signing is finished, the signed PDF on the project agreement.
 
+**Extended flow (sequence, mermaid, checklist):** [docusign-contract-signing-flow-fe.md](../docusign-contract-signing-flow-fe.md)
+
 Manual upload (`POST /api/upload/leads/:leadId/agreement`) still works as a fallback.
 
 ## Send
