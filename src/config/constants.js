@@ -19,10 +19,10 @@ const CUSTOMER_DOCUMENT_CATEGORIES = [
   "other",
 ];
 
-/** Score 0–100 → hot (≥70), warm (40–69), cold (<40). */
+/** Score 0–100 → hot (≥80), warm (40–79), cold (<40). Matches lead list score preset `80_100`. */
 const resolveLeadTemperatureFromScore = (score = 0) => {
   const n = Math.min(100, Math.max(0, Number(score) || 0));
-  if (n >= 70) return "hot";
+  if (n >= 80) return "hot";
   if (n >= 40) return "warm";
   return "cold";
 };
