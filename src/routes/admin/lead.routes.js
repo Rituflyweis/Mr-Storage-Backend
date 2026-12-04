@@ -33,6 +33,9 @@ router.get('/by-score',
     query('search').optional().trim(),
     query('page').optional().isInt({ min: 1 }),
     query('limit').optional().isInt({ min: 1, max: 200 }),
+    query('scoreRange').optional().isIn(['0_30', '30_50', '50_70', '70_100', 'custom']),
+    query('scoreMin').optional().isFloat({ min: 0, max: 100 }),
+    query('scoreMax').optional().isFloat({ min: 0, max: 100 }),
   ],
   validate,
   ctrl.getLeadsByScore
@@ -41,7 +44,15 @@ router.post('/import', leadImportUpload, ctrl.importLeads)
 router.get('/import/jobs/:jobId', ctrl.getLeadImportJobStatus)
 router.get('/export/excel', ctrl.exportLeadsExcel)
 
-router.get('/', ctrl.getAllLeads)
+router.get('/',
+  [
+    query('scoreRange').optional().isIn(['0_30', '30_50', '50_70', '70_100', 'custom']),
+    query('scoreMin').optional().isFloat({ min: 0, max: 100 }),
+    query('scoreMax').optional().isFloat({ min: 0, max: 100 }),
+  ],
+  validate,
+  ctrl.getAllLeads,
+)
 router.post('/',
   [
     body('customerId').notEmpty().isMongoId(),

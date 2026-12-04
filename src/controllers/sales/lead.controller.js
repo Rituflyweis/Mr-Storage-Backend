@@ -26,6 +26,7 @@ const {
 } = require('../../utils/customerContactUpdate')
 const {
   buildSalesLeadFilter,
+  leadListScoreFilterMeta,
   buildSalesLeadsByScoreFilter,
   mapLeadByScoreRow,
 } = require('../../utils/leadQueryFilter')
@@ -62,6 +63,7 @@ const guardLead = async (leadId, salesId) => {
 
 exports.exportLeadsExcel = asyncHandler(async (req, res) => {
   const filter = await buildSalesLeadFilter(req.query, req.user._id)
+  if (filter?.error) return badRequest(res, filter.error)
   const result = await exportLeadsToExcelAndS3({
     filter,
     s3KeyPrefix: `exports/sales/${req.user._id}`,
@@ -119,6 +121,7 @@ exports.getLeads = asyncHandler(async (req, res) => {
   const parsedLimit = Math.max(parseInt(limit, 10) || 20, 1)
 
   const filter = await buildSalesLeadFilter(req.query, req.user._id)
+  if (filter?.error) return badRequest(res, filter.error)
 
   const skip = (parsedPage - 1) * parsedLimit
   const [leads, total] = await Promise.all([
@@ -162,7 +165,13 @@ exports.getLeads = asyncHandler(async (req, res) => {
     ...leadSourceFields(lead.source),
   }, lead.jobId))
 
-  return success(res, { leads: normalizedLeads, total, page: parsedPage, limit: parsedLimit })
+  return success(res, {
+    leads: normalizedLeads,
+    total,
+    page: parsedPage,
+    limit: parsedLimit,
+    listFilters: leadListScoreFilterMeta(req.query),
+  })
 })
 
 exports.getLeadsStats = asyncHandler(async (req, res) => {
@@ -278,6 +287,7 @@ exports.getLeadImportJobStatus = getLeadImportJobStatus(true)
 
 exports.exportLeads = asyncHandler(async (req, res) => {
   const filter = await buildSalesLeadFilter(req.query, req.user._id)
+  if (filter?.error) return badRequest(res, filter.error)
 
   const leads = await Lead.find(filter)
     .populate({ path: 'customerId', select: 'firstName email customerId' })
