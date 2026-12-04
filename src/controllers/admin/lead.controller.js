@@ -46,6 +46,7 @@ const {
   buildAdminLeadFilter,
   buildAdminLeadsByScoreFilter,
   mapLeadByScoreRow,
+  leadListScoreFilterMeta,
 } = require('../../utils/leadQueryFilter')
 const { setLeadTemperatureManual } = require('../../utils/leadTemperature')
 const { formatLeadNotes, appendLeadNote, updateLeadNote, deleteLeadNote } = require('../../services/leadNotes.service')
@@ -279,6 +280,7 @@ exports.getScoringToday = asyncHandler(async (req, res) => {
 
 exports.exportLeadsExcel = asyncHandler(async (req, res) => {
   const filter = await buildAdminLeadFilter(req.query)
+  if (filter?.error) return badRequest(res, filter.error)
   const result = await exportLeadsToExcelAndS3({
     filter,
     s3KeyPrefix: `exports/admin/${req.user._id}`,
@@ -289,6 +291,7 @@ exports.exportLeadsExcel = asyncHandler(async (req, res) => {
 exports.getAllLeads = asyncHandler(async (req, res) => {
   const { page = 1, limit = 20 } = req.query
   const filter = await buildAdminLeadFilter(req.query)
+  if (filter?.error) return badRequest(res, filter.error)
 
   const parsedPage = Math.max(parseInt(page, 10) || 1, 1)
   const parsedLimit = Math.max(parseInt(limit, 10) || 20, 1)
@@ -324,7 +327,13 @@ exports.getAllLeads = asyncHandler(async (req, res) => {
     })(),
   }))
 
-  return success(res, { leads: result, total, page: parsedPage, limit: parsedLimit })
+  return success(res, {
+    leads: result,
+    total,
+    page: parsedPage,
+    limit: parsedLimit,
+    listFilters: leadListScoreFilterMeta(req.query),
+  })
 })
 
 exports.getAiHandledLeads = asyncHandler(async (req, res) => {

@@ -168,6 +168,7 @@ LeadSchema.index({ isQuoteReady: 1 })
 LeadSchema.index({ createdAt: -1 })
 LeadSchema.index({ updatedAt: -1 })
 LeadSchema.index({ 'leadScoring.temperature': 1 })
+LeadSchema.index({ 'leadScoring.score': -1 })
 
 const syncLeadScoringTemperature = (leadScoring) => {
   if (!leadScoring || leadScoring.temperatureManual) return

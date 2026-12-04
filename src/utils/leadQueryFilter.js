@@ -6,6 +6,20 @@ const { applyBusinessUnitFilter, businessUnitFields } = require('./businessUnit'
 const { leadSourceFields } = require('./leadSource')
 const { formatJobIdForDisplay } = require('./leadProjectId')
 const { compactJobIdFromDisplay } = require('./generateJobId')
+const {
+  applyLeadScoreRangeToFilter,
+  parseLeadScoreRangeQuery,
+  LEAD_SCORE_RANGE_PRESETS,
+} = require('./leadScoreRange.util')
+
+/** Meta for list APIs — presets + what query applied. */
+const leadListScoreFilterMeta = (query = {}) => {
+  const parsed = parseLeadScoreRangeQuery(query)
+  return {
+    scoreRangePresets: LEAD_SCORE_RANGE_PRESETS,
+    scoreRangeApplied: parsed.error ? null : parsed.applied || null,
+  }
+}
 
 // buildDateFilter only understands explicit startDate/endDate — a quick-filter pill sending
 // `period=today` (the convention already used on the Account Dashboard) was silently ignored
@@ -29,7 +43,7 @@ const buildLeadDateFilter = (query = {}, field = 'createdAt') => {
   return {}
 }
 
-const buildAdminLeadFilter = async (query = {}) => {
+const buildAdminLeadFilter = async (query = {}, { skipScoreRange = false } = {}) => {
   const {
     search,
     buildingType,
@@ -66,10 +80,15 @@ const buildAdminLeadFilter = async (query = {}) => {
     filter.$or = [{ projectName: regex }, { customerId: { $in: matchingCustomerIds } }]
   }
 
+  if (!skipScoreRange) {
+    const scoreErr = applyLeadScoreRangeToFilter(filter, query)
+    if (scoreErr) return { error: scoreErr }
+  }
+
   return filter
 }
 
-const buildSalesLeadFilter = async (query = {}, salesId) => {
+const buildSalesLeadFilter = async (query = {}, salesId, { skipScoreRange = false } = {}) => {
   const { search, buildingType, lifecycleStatus, isQuoteReady, source } = query
   const dateFilter = buildLeadDateFilter(query)
 
@@ -90,6 +109,11 @@ const buildSalesLeadFilter = async (query = {}, salesId) => {
       { location: regex },
       { customerId: { $in: matchingCustomerIds } },
     ]
+  }
+
+  if (!skipScoreRange) {
+    const scoreErr = applyLeadScoreRangeToFilter(filter, query)
+    if (scoreErr) return { error: scoreErr }
   }
 
   return filter
@@ -126,6 +150,9 @@ const buildLeadsByScoreFilter = async (query = {}, { assignedSales } = {}) => {
       { customerId: { $in: matchingCustomerIds } },
     ]
   }
+
+  const scoreErr = applyLeadScoreRangeToFilter(filter, query)
+  if (scoreErr) return { error: scoreErr }
 
   return { filter }
 }
@@ -170,4 +197,5 @@ module.exports = {
   buildAdminLeadsByScoreFilter,
   buildSalesLeadsByScoreFilter,
   mapLeadByScoreRow,
+  leadListScoreFilterMeta,
 }
