@@ -11,11 +11,13 @@ Backend derives temperature from **score** (same as score bar / breakdown colors
 
 | Temperature | Score |
 |-------------|-------|
-| **cold** | 0–39 |
-| **warm** | 40–79 |
+| **cold** | 0–49 |
+| **warm** | 50–79 |
 | **hot** | **80–100** |
 
-Top preset **`80_100`** matches **hot**. Filtering `temperature=hot` with `scoreRange=80_100` returns the same band.
+Presets **`50_80`** (warm) and **`80_100`** (hot) match those bands. Filtering `temperature=warm` with `scoreRange=50_80` (or `temperature=hot` with `scoreRange=80_100`) returns the same leads.
+
+Legacy query ids `50_70` and `70_100` are accepted and map to `50_80` and `80_100`.
 
 ---
 
@@ -23,7 +25,7 @@ Top preset **`80_100`** matches **hot**. Filtering `temperature=hot` with `score
 
 | Param | Values | Description |
 |-------|--------|-------------|
-| `scoreRange` | `0_30` \| `30_50` \| `50_70` \| `80_100` \| `custom` | Fixed bucket or custom mode |
+| `scoreRange` | `0_30` \| `30_50` \| `50_80` \| `80_100` \| `custom` | Fixed bucket or custom mode |
 | `scoreMin` | `0`–`100` | Custom range lower bound (inclusive) |
 | `scoreMax` | `0`–`100` | Custom range upper bound (inclusive) |
 
@@ -33,7 +35,7 @@ Top preset **`80_100`** matches **hot**. Filtering `temperature=hot` with `score
 |--------------|-------|-------|
 | `0_30` | 0-30 | 0 ≤ score ≤ 30 |
 | `30_50` | 30-50 | 30 ≤ score ≤ 50 |
-| `50_70` | 50-70 | 50 ≤ score ≤ 70 |
+| `50_80` | 50-80 | 50 ≤ score ≤ 79 (**warm**; UI segment ends at 80) |
 | `80_100` | 80-100 | 80 ≤ score ≤ 100 (**hot**) |
 
 **Custom:**
@@ -64,6 +66,8 @@ Combine with existing filters (`search`, `period`, `lifecycleStatus`, `businessU
 }
 ```
 
+Warm/hot presets may include `"temperature": "warm"` \| `"hot"` in `scoreRangePresets`.
+
 `scoreRangeApplied` is `null` when no score filter is active.
 
 ---
@@ -71,7 +75,7 @@ Combine with existing filters (`search`, `period`, `lifecycleStatus`, `businessU
 ## Examples
 
 ```http
-GET /api/admin/leads?scoreRange=50_70&page=1&limit=20
+GET /api/admin/leads?scoreRange=50_80&page=1&limit=20
 GET /api/sales/leads?scoreRange=custom&scoreMin=40&scoreMax=65
 GET /api/admin/leads/by-score?scoreRange=80_100&temperature=hot
 ```
@@ -84,4 +88,4 @@ GET /api/admin/leads/by-score?scoreRange=80_100&temperature=hot
 
 - Four pills/chips bound to preset ids; “Custom” opens min/max inputs → `scoreRange=custom` + `scoreMin` / `scoreMax`.
 - Filter applies on `leadScoring.score` from the API (same field shown in the score column).
-- Label the top pill **80–100** / hot color to match the score breakdown.
+- Label warm pill **50–80** and hot pill **80–100** to match the score breakdown colors.
