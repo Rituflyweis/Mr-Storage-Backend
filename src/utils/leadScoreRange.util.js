@@ -3,7 +3,7 @@ const LEAD_SCORE_RANGE_PRESETS = [
   { id: '0_30', label: '0-30', min: 0, max: 30 },
   { id: '30_50', label: '30-50', min: 30, max: 50 },
   { id: '50_70', label: '50-70', min: 50, max: 70 },
-  { id: '70_100', label: '70-100', min: 70, max: 100 },
+  { id: '80_100', label: '80-100', min: 80, max: 100 },
 ]
 
 const PRESET_IDS = new Set(LEAD_SCORE_RANGE_PRESETS.map((p) => p.id))
@@ -21,7 +21,7 @@ const parseScoreNumber = (value) => {
  * Build Mongo match on `leadScoring.score` from query string params.
  *
  * Query:
- *   scoreRange = 0_30 | 30_50 | 50_70 | 70_100 | custom
+ *   scoreRange = 0_30 | 30_50 | 50_70 | 80_100 | custom
  *   scoreMin, scoreMax (0–100) — used when scoreRange=custom, or when sent without scoreRange
  */
 const parseLeadScoreRangeQuery = (query = {}) => {
