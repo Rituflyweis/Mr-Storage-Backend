@@ -19,11 +19,23 @@ const CUSTOMER_DOCUMENT_CATEGORIES = [
   "other",
 ];
 
-/** Score 0–100 → hot (≥80), warm (40–79), cold (<40). Matches lead list score preset `80_100`. */
+/**
+ * Score bands aligned with lead list presets `50_80` (warm) and `80_100` (hot).
+ * cold 0–49 | warm 50–79 | hot 80–100
+ */
+const LEAD_SCORE_TEMPERATURE_BANDS = {
+  cold: { min: 0, max: 49 },
+  warm: { min: 50, max: 79 },
+  hot: { min: 80, max: 100 },
+};
+
+const LEAD_SCORE_HOT_MIN = LEAD_SCORE_TEMPERATURE_BANDS.hot.min;
+const LEAD_SCORE_WARM_MIN = LEAD_SCORE_TEMPERATURE_BANDS.warm.min;
+
 const resolveLeadTemperatureFromScore = (score = 0) => {
   const n = Math.min(100, Math.max(0, Number(score) || 0));
-  if (n >= 80) return "hot";
-  if (n >= 40) return "warm";
+  if (n >= LEAD_SCORE_HOT_MIN) return "hot";
+  if (n >= LEAD_SCORE_WARM_MIN) return "warm";
   return "cold";
 };
 
@@ -401,6 +413,9 @@ module.exports = {
   BUSINESS_UNITS,
   BUSINESS_UNIT_LABELS,
   CUSTOMER_DOCUMENT_CATEGORIES,
+  LEAD_SCORE_TEMPERATURE_BANDS,
+  LEAD_SCORE_HOT_MIN,
+  LEAD_SCORE_WARM_MIN,
   resolveLeadTemperatureFromScore,
   SALES_LIFECYCLE_STAGES,
   PLANT_LIFECYCLE_STAGES,
