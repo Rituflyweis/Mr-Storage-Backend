@@ -1,25 +1,9 @@
-const { LEAD_SCORE_TEMPERATURE_BANDS } = require('../config/constants')
-
-const { warm: warmBand, hot: hotBand } = LEAD_SCORE_TEMPERATURE_BANDS
-
-/** Fixed lead score buckets (inclusive min/max, 0–100). `50_80` / `80_100` match temperature bands. */
+/** Fixed lead score buckets (inclusive min/max). Ids match FE query params, e.g. `scoreRange=50_80`. */
 const LEAD_SCORE_RANGE_PRESETS = [
   { id: '0_30', label: '0-30', min: 0, max: 30 },
   { id: '30_50', label: '30-50', min: 30, max: 50 },
-  {
-    id: '50_80',
-    label: '50-80',
-    min: warmBand.min,
-    max: warmBand.max,
-    temperature: 'warm',
-  },
-  {
-    id: '80_100',
-    label: '80-100',
-    min: hotBand.min,
-    max: hotBand.max,
-    temperature: 'hot',
-  },
+  { id: '50_80', label: '50-80', min: 50, max: 80 },
+  { id: '80_100', label: '80-100', min: 80, max: 100 },
 ]
 
 const LEGACY_SCORE_RANGE_PRESET_ALIASES = {
