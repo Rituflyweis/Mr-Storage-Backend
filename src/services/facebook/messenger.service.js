@@ -413,7 +413,8 @@ const handleIncoming = async (event) => {
   }
 
   if (lead.isChatEnded) return
-  if (lead.isHandedToSales || lead.isStaffChatActive) return
+  // Quote-ready / isHandedToSales still allows Sam until a human sends (isStaffChatActive).
+  if (lead.isStaffChatActive) return
 
   const history = await Message.find({ leadId: lead._id })
     .sort({ createdAt: 1 })
@@ -464,8 +465,8 @@ const handleIncoming = async (event) => {
         chatMeta = { requirementsGathered: false, isQuoteReady: false }
         const samText = String(out.text || '').trim()
         visible = samText ? `${samText}\n\n${applied.confirmReply}` : applied.confirmReply
-        const fresh = await Lead.findById(lead._id).select('isStaffChatActive isHandedToSales').lean()
-        if (fresh?.isStaffChatActive || fresh?.isHandedToSales) return
+        const fresh = await Lead.findById(lead._id).select('isStaffChatActive').lean()
+        if (fresh?.isStaffChatActive) return
         await saveMessage({ lead, customer, senderType: 'ai', content: visible })
         await sendText(psid, visible)
         aiSent = true
@@ -490,8 +491,8 @@ const handleIncoming = async (event) => {
       (collectContactNow ? fallbackByField[missing[0]] : projectFallback) ||
       projectFallback
 
-    const fresh = await Lead.findById(lead._id).select('isStaffChatActive isHandedToSales').lean()
-    if (fresh?.isStaffChatActive || fresh?.isHandedToSales) return
+    const fresh = await Lead.findById(lead._id).select('isStaffChatActive').lean()
+    if (fresh?.isStaffChatActive) return
 
     if (pendingAck) {
       visible = visible ? `${pendingAck}\n\n${visible}` : pendingAck

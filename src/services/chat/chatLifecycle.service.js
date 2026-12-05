@@ -9,7 +9,7 @@ const buildLeadDetailChatControl = (lead, customer) => {
   const isChatEnded = Boolean(lead?.isChatEnded)
   const isStaffChatActive = Boolean(lead?.isStaffChatActive)
   const isHandedToSales = Boolean(lead?.isHandedToSales)
-  const isAiActive = !isChatEnded && !isStaffChatActive && !isHandedToSales
+  const isAiActive = !isChatEnded && !isStaffChatActive
   const channel =
     lead?.source === 'messenger' || customer?.facebookPsid ? 'facebook' : 'website'
 
@@ -28,7 +28,7 @@ const formatChatStatus = (lead) => {
   const isChatEnded = Boolean(lead?.isChatEnded)
   const isStaffChatActive = Boolean(lead?.isStaffChatActive)
   const isHandedToSales = Boolean(lead?.isHandedToSales)
-  const isAiActive = !isChatEnded && !isStaffChatActive && !isHandedToSales
+  const isAiActive = !isChatEnded && !isStaffChatActive
   const customer = lead?.customerId && typeof lead.customerId === 'object' ? lead.customerId : null
 
   return {
@@ -82,7 +82,7 @@ const activateStaffChat = async (leadId, { userId, role, staffName }) => {
     .lean()
   if (!lead || lead.isChatEnded) return { activated: false }
 
-  const wasAiActive = !lead.isStaffChatActive && !lead.isHandedToSales
+  const wasAiActive = !lead.isStaffChatActive
 
   if (!lead.isStaffChatActive) {
     await Lead.findByIdAndUpdate(leadId, { $set: { isStaffChatActive: true } })

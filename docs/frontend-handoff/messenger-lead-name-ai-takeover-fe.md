@@ -20,6 +20,8 @@ Until Meta approves **Business Asset User Profile Access**, Messenger customers 
 
 **Existing behavior still works:** the first `sales_message` also sets `isStaffChatActive` and stops Sam. The new **ai-takeover** API is for a button **without** sending a message first.
 
+**Quote-ready / sales assignment:** `isHandedToSales` and auto-assign **do not** stop Sam. `isAiActive` stays **true** until `isStaffChatActive` (staff message or ai-takeover).
+
 ---
 
 ## Envelope

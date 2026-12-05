@@ -95,7 +95,7 @@ const processCustomerMessage = async ({ leadId, customerId, content, chatNS }) =
     return
   }
 
-  if (staffHasChat || leadForChat?.isHandedToSales) {
+  if (staffHasChat) {
     return
   }
 
@@ -118,9 +118,9 @@ const processCustomerMessage = async ({ leadId, customerId, content, chatNS }) =
 
   // Staff may have intervened while Claude was responding — discard AI reply.
   const leadAfterAi = await Lead.findById(leadId)
-    .select('isStaffChatActive isHandedToSales')
+    .select('isStaffChatActive')
     .lean()
-  if (leadAfterAi?.isStaffChatActive || (leadAfterAi?.isHandedToSales && !askedForCall)) {
+  if (leadAfterAi?.isStaffChatActive) {
     chatNS.to(`lead:${leadId}`).emit('ai_typing', { isTyping: false })
     return
   }

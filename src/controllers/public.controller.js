@@ -261,7 +261,7 @@ exports.getChatHistory = asyncHandler(async (req, res) => {
     chatEndedAt: lead.chatEndedAt || null,
     isStaffChatActive,
     isHandedToSales,
-    isAiActive: !lead.isChatEnded && !isStaffChatActive && !isHandedToSales,
+    isAiActive: !lead.isChatEnded && !isStaffChatActive,
     canCustomerSend: !lead.isChatEnded,
     messages: chatMessages,
     chat: {
