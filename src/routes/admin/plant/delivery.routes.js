@@ -4,6 +4,7 @@ const ctrl = require('../../../controllers/plant/delivery.controller')
 const extrasCtrl = require('../../../controllers/plant/extras.controller')
 const freightBidCtrl = require('../../../controllers/plant/freightBid.controller')
 const validate = require('../../../middleware/validate')
+const { deliveryStaffFieldsValidators } = require('../../../validators/deliveryStaffFields.validators')
 const { DELIVERY_STATUSES } = require('../../../config/constants')
 const { rescheduleDeliveryValidators } = require('../../../validators/deliveryReschedule.validators')
 
@@ -142,6 +143,7 @@ router.post('/',
     body('pickupContactPhone').optional().isString().trim(),
     body('specialRequirements').optional().isString().trim(),
     body('additionalNotes').optional().isString().trim(),
+    ...deliveryStaffFieldsValidators,
   ],
   validate,
   ctrl.createDelivery
@@ -215,6 +217,7 @@ router.patch('/:deliveryId',
     body('pickupContactPhone').optional().isString().trim(),
     body('specialRequirements').optional().isString().trim(),
     body('additionalNotes').optional().isString().trim(),
+    ...deliveryStaffFieldsValidators,
   ],
   validate,
   ctrl.updateDelivery
@@ -247,6 +250,7 @@ router.put('/:deliveryId',
     body('pickupContactPhone').optional().isString().trim(),
     body('specialRequirements').optional().isString().trim(),
     body('additionalNotes').optional().isString().trim(),
+    ...deliveryStaffFieldsValidators,
   ],
   validate,
   ctrl.updateDelivery

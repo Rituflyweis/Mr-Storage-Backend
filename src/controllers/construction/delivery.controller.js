@@ -25,6 +25,7 @@ const {
   DISPATCH_VERIFICATION_UI_STATUSES,
 } = require('../../utils/constructionListQuery')
 const accountProjectSubpages = require('../../services/accountProjectSubpages.service')
+const { applyStaffFieldsFromBody } = require('../../utils/deliveryStaffContact.util')
 const { formatAccountDeliveryDetail } = require('../../utils/accountDeliveryDetail.util')
 
 const buildDeliveryCard = async (delivery) => {
@@ -195,6 +196,7 @@ exports.createDelivery = asyncHandler(async (req, res) => {
   if (!lead) return notFound(res, 'Project not found')
 
   const count = await Delivery.countDocuments({})
+  const staffFields = await applyStaffFieldsFromBody(req.body, req.user?._id)
   const delivery = await Delivery.create({
     leadId,
     deliveryNumber: `DEL-${new Date().getFullYear()}-${String(count + 1).padStart(4, '0')}`,
@@ -206,6 +208,7 @@ exports.createDelivery = asyncHandler(async (req, res) => {
     additionalNotes: notes || '',
     attachments: Array.isArray(attachments) ? attachments : [],
     statusHistory: [{ status: 'scheduled', changedAt: new Date() }],
+    ...staffFields,
   })
 
   return created(res, { delivery }, 'Delivery added')

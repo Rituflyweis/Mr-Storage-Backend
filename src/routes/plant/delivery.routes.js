@@ -5,6 +5,7 @@ const extrasCtrl = require('../../controllers/plant/extras.controller')
 const validate = require('../../middleware/validate')
 const { DELIVERY_STATUSES } = require('../../config/constants')
 const { rescheduleDeliveryValidators } = require('../../validators/deliveryReschedule.validators')
+const { deliveryStaffFieldsValidators } = require('../../validators/deliveryStaffFields.validators')
 
 // 'draft' / 'bidding_sent' / 'carrier_selected' are set by the dedicated bidding endpoints, not
 // this generic status update, so they're excluded from the dropdown here.
@@ -161,6 +162,7 @@ router.post('/',
     body('pickupContactPhone').optional().isString().trim(),
     body('specialRequirements').optional().isString().trim(),
     body('additionalNotes').optional().isString().trim(),
+    ...deliveryStaffFieldsValidators,
   ],
   validate,
   ctrl.createDelivery
@@ -201,6 +203,7 @@ const deliveryEditValidators = [
   body('pickupContactPhone').optional().isString().trim(),
   body('specialRequirements').optional().isString().trim(),
   body('additionalNotes').optional().isString().trim(),
+  ...deliveryStaffFieldsValidators,
 ]
 
 router.put('/:deliveryId',

@@ -50,6 +50,7 @@ router.use('/bundles',           require('./bundle.routes'))
 router.use('/packing-list-plans', require('./packingListPlan.routes'))
 router.use('/packing-lists',     require('./packingList.routes'))
 router.use('/deliveries',        require('./delivery.routes'))
+router.use('/delivery-staff-contacts', require('./deliveryStaffContact.routes'))
 router.use('/freight-bids',      require('./freightBid.routes'))
 router.use('/payables',          require('./payables.routes'))
 

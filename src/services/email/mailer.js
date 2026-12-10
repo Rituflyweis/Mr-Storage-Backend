@@ -1378,6 +1378,45 @@ const sendDeliveryConfirmationEmail = async ({
   });
 };
 
+const sendDeliveryStaffReminderEmail = async ({
+  toEmail,
+  recipientName,
+  subject,
+  bodyText,
+  ctx = {},
+}) => {
+  const lines = String(bodyText || "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const listHtml = lines
+    .slice(1)
+    .map((line) => {
+      const idx = line.indexOf(":")
+      if (idx === -1) return `<li>${escapeHtml(line)}</li>`
+      return `<li><strong>${escapeHtml(line.slice(0, idx))}:</strong> ${escapeHtml(line.slice(idx + 1).trim())}</li>`
+    })
+    .join("")
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;line-height:1.5;color:#1f2937">
+      <h2 style="margin:0 0 12px">${escapeHtml(subject || "Delivery reminder")}</h2>
+      <p>Hi ${escapeHtml(recipientName || "there")},</p>
+      <p>${escapeHtml(lines[0] || "Delivery reminder")}</p>
+      <ul>${listHtml}</ul>
+      ${ctx.deliveryNumber ? `<p style="color:#6b7280;font-size:12px">Delivery # ${escapeHtml(ctx.deliveryNumber)}</p>` : ""}
+    </div>
+  `
+
+  await transporter.sendMail({
+    from: resolvedMailFrom,
+    to: toEmail,
+    subject: subject || "Delivery reminder",
+    text: bodyText,
+    html,
+  });
+};
+
 const sendDeliveryCallbackRequestEmail = async ({
   toEmail,
   salesRepName,
@@ -1630,6 +1669,7 @@ module.exports = {
   sendFreightBidAwardedEmail,
   sendFreightBidRejectedEmail,
   sendDeliveryConfirmationEmail,
+  sendDeliveryStaffReminderEmail,
   sendDeliveryCallbackRequestEmail,
   sendDbBackupNotification,
   sendDbBackupFailureNotification,

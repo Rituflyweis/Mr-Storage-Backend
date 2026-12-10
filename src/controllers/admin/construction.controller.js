@@ -22,6 +22,7 @@ const { DELIVERY_STATUSES, DELIVERY_FULFILLMENT_STATUSES } = require('../../conf
 const { businessUnitFields } = require('../../utils/businessUnit')
 const { notifyCustomerDrawingUploadedForLabel } = require('../../services/customerNotification.service')
 const generateDeliveryNumber = require('../../utils/generateDeliveryNumber')
+const { applyStaffFieldsFromBody } = require('../../utils/deliveryStaffContact.util')
 const generateMaterialRequestId = require('../../utils/generateMaterialRequestId')
 const {
   notifyMaterialRequestCreated,
@@ -321,6 +322,7 @@ exports.createCalendarDelivery = asyncHandler(async (req, res) => {
   const lead = await Lead.findById(leadId).select('_id').lean()
   if (!lead) return notFound(res, 'Project not found')
 
+  const staffFields = await applyStaffFieldsFromBody(req.body, req.user?._id)
   const delivery = await Delivery.create({
     leadId,
     deliveryNumber: await generateDeliveryNumber(),
@@ -330,6 +332,7 @@ exports.createCalendarDelivery = asyncHandler(async (req, res) => {
     deliveryLocation: sectionLocation || '',
     deliveryDate,
     additionalNotes: notes || '',
+    ...staffFields,
   })
 
   return created(res, { delivery }, 'Delivery added')

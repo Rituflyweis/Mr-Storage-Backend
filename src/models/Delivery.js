@@ -1,5 +1,6 @@
 const mongoose = require('mongoose')
 const { DELIVERY_STATUSES } = require('../config/constants')
+const { DeliveryStaffContactEmbeddedSchema } = require('./schemas/deliveryStaffContact.embedded')
 
 const CoordinatesSchema = new mongoose.Schema(
   {
@@ -125,6 +126,20 @@ const DeliverySchema = new mongoose.Schema(
         craneOrHeavyMachineryAvailable: { type: Boolean, default: false },
         storageAreaReady: { type: Boolean, default: false },
         toolsAndAccessoriesOnSite: { type: Boolean, default: false },
+      },
+    },
+    projectManager: { type: DeliveryStaffContactEmbeddedSchema, default: () => ({}) },
+    installer: { type: DeliveryStaffContactEmbeddedSchema, default: () => ({}) },
+    staffReminder: {
+      enabled: { type: Boolean, default: true },
+      /** First day to send when dailyUntilDelivery is true (e.g. 3 → reminders 3,2,1,0 days before). */
+      daysBeforeStart: { type: Number, default: 3, min: 1, max: 60 },
+      dailyUntilDelivery: { type: Boolean, default: true },
+      /** Used when dailyUntilDelivery is false — days before delivery (e.g. [3,2,1]). */
+      reminderDayOffsets: { type: [Number], default: () => [3, 2, 1] },
+      channels: {
+        email: { type: Boolean, default: true },
+        sms: { type: Boolean, default: true },
       },
     },
   },

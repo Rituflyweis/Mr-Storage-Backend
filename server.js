@@ -9,6 +9,9 @@ const {
 } = require("./src/utils/scheduler/followUpScheduler");
 const { initDbBackupScheduler } = require("./src/utils/scheduler/dbBackupScheduler");
 const { startAutomationRunner } = require("./src/services/followup/followUpAutomation.service");
+const {
+  startDeliveryStaffReminderRunner,
+} = require("./src/services/delivery/deliveryStaffReminder.service");
 
 const server = http.createServer(app);
 
@@ -34,6 +37,7 @@ connectDB().then(async () => {
   await initFollowUpScheduler(); // pending followups schedule
   initDbBackupScheduler();
   startAutomationRunner();
+  startDeliveryStaffReminderRunner();
   require("./src/services/twilio/outboundCall.service").startOutboundRunner();
 
   const customerPresence = require("./src/services/socket/customerPresence.service");

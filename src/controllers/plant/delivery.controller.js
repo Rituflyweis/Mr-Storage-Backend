@@ -13,6 +13,8 @@ const ShipperRequest = require('../../models/ShipperRequest')
 const Vendor = require('../../models/Vendor')
 const auditService = require('../../services/audit.service')
 const notificationService = require('../../services/notification.service')
+const { applyStaffFieldsFromBody } = require('../../utils/deliveryStaffContact.util')
+const { sendStaffRemindersForDelivery } = require('../../services/delivery/deliveryStaffReminder.service')
 const { assertPlantProjectAccess } = require('../../utils/plantProjectAccess')
 const { getScopedLeadIds } = require('../../utils/plantAccessScope')
 const { sendFreightBidRequestEmail, sendDeliveryConfirmationEmail } = require('../../services/email/mailer')
@@ -119,6 +121,7 @@ const DELIVERY_EDIT_BODY_KEYS = [
   'specialRequirements',
   'additionalNotes',
 ]
+const STAFF_DELIVERY_BODY_KEYS = ['projectManager', 'installer', 'staffReminder']
 
 const formatDeliveryTimeWindow = (start = '', end = '') => {
   const s = String(start || '').trim()
@@ -641,12 +644,14 @@ exports.createDelivery = asyncHandler(async (req, res) => {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     deliveryNumber = await generateDeliveryNumber()
     try {
+      const staffFields = await applyStaffFieldsFromBody(req.body, req.user._id)
       delivery = await Delivery.create({
         leadId,
         deliveryNumber,
         status: 'draft',
         statusHistory: [{ status: 'draft', changedAt: new Date(), changedBy: req.user._id, description: 'Delivery created and scheduled' }],
         ...buildDeliveryFieldsFromBody(req.body),
+        ...staffFields,
       })
       break
     } catch (err) {
@@ -673,7 +678,9 @@ exports.updateDelivery = asyncHandler(async (req, res) => {
   const { deliveryId } = req.params
   const body = req.body || {}
 
-  const hasUpdates = DELIVERY_EDIT_BODY_KEYS.some((key) => body[key] !== undefined)
+  const hasUpdates =
+    DELIVERY_EDIT_BODY_KEYS.some((key) => body[key] !== undefined)
+    || STAFF_DELIVERY_BODY_KEYS.some((key) => body[key] !== undefined)
   if (!hasUpdates) {
     return badRequest(res, 'At least one editable field is required')
   }
@@ -702,6 +709,7 @@ exports.updateDelivery = asyncHandler(async (req, res) => {
   }
 
   const fields = buildDeliveryFieldsFromBody(body)
+  const staffFields = await applyStaffFieldsFromBody(body, req.user._id)
 
   if (
     fields.bidDeadline != null &&
@@ -711,7 +719,7 @@ exports.updateDelivery = asyncHandler(async (req, res) => {
     return badRequest(res, 'bidDeadline must be a valid future date while bidding is open')
   }
 
-  Object.assign(delivery, fields)
+  Object.assign(delivery, fields, staffFields)
   await delivery.save()
 
   if (
@@ -1201,7 +1209,13 @@ const buildDeliveryDetailPayload = async (delivery, plantUserId) => {
       receivingPocDetails: {
         receivingPoc: delivery.receivingPoc || '',
         pickupContactPhone: delivery.pickupContactPhone || '',
+        receivingPocEmail: delivery.receivingPocEmail || '',
+        siteContact: delivery.siteContact || null,
       },
+
+      projectManager: delivery.projectManager || null,
+      installer: delivery.installer || null,
+      staffReminder: delivery.staffReminder || null,
     },
   }
 }
@@ -2048,8 +2062,21 @@ exports.sendDeliveryReminder = asyncHandler(async (req, res) => {
     channels.inApp = true
   }
 
-  if (!channels.email && !channels.sms && !channels.inApp) {
-    return badRequest(res, 'No reminder channel available (customer email, SMS, or in-app)')
+  const staffChannels = await sendStaffRemindersForDelivery(delivery.toObject(), {
+    customNote: reviewNotes,
+    manual: true,
+  })
+  const staffSent =
+    staffChannels.projectManager?.email
+    || staffChannels.projectManager?.sms
+    || staffChannels.installer?.email
+    || staffChannels.installer?.sms
+
+  if (!channels.email && !channels.sms && !channels.inApp && !staffSent) {
+    return badRequest(
+      res,
+      'No reminder channel available (customer or staff PM/installer email/SMS, or in-app)'
+    )
   }
 
   await auditService.log({
@@ -2061,11 +2088,15 @@ exports.sendDeliveryReminder = asyncHandler(async (req, res) => {
     metadata: {
       deliveryId: delivery._id,
       deliveryNumber: delivery.deliveryNumber,
-      channels,
+      channels: { ...channels, staff: staffChannels },
     },
   })
 
-  return success(res, { deliveryId: delivery._id, channels }, 'Delivery reminder sent')
+  return success(
+    res,
+    { deliveryId: delivery._id, channels: { ...channels, staff: staffChannels } },
+    'Delivery reminder sent'
+  )
 })
 
 const loadPlantDeliveryExportContext = async (req, res) => {
