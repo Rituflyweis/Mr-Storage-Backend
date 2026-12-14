@@ -62,11 +62,17 @@ const buildDeliveryCard = async (delivery) => {
     },
     pickupLocation: delivery.pickupLocation,
     deliveryLocation: delivery.deliveryLocation,
+    title: delivery.loadDescription || '',
+    loadDescription: delivery.loadDescription || '',
     stagingArea: delivery.additionalNotes || '',
     notes: delivery.specialRequirements || '',
     receivingPoc: delivery.receivingPoc,
     pickupContactPhone: delivery.pickupContactPhone,
     siteContact: delivery.siteContact || null,
+    attachments: delivery.attachments || [],
+    projectManager: delivery.projectManager || null,
+    installer: delivery.installer || null,
+    staffReminder: delivery.staffReminder || null,
     carrier,
     statusHistory: delivery.statusHistory || [],
     project: {
@@ -186,7 +192,22 @@ exports.getProjectFinalDelivery = asyncHandler(async (req, res) => {
   return success(res, result)
 })
 
-// POST /deliveries — "Add Delivery" screen on the construction mobile app
+const applyConstructionDeliveryFieldsFromBody = (body = {}) => {
+  const fields = {}
+  if (body.title !== undefined) fields.loadDescription = String(body.title || '').trim()
+  if (body.sectionLocation !== undefined) fields.deliveryLocation = String(body.sectionLocation || '').trim()
+  if (body.deliveryDate !== undefined) {
+    fields.deliveryDate = body.deliveryDate ? new Date(body.deliveryDate) : null
+  }
+  if (body.description !== undefined) fields.description = String(body.description || '').trim()
+  if (body.notes !== undefined) fields.additionalNotes = String(body.notes || '').trim()
+  if (body.attachments !== undefined) {
+    fields.attachments = Array.isArray(body.attachments) ? body.attachments : []
+  }
+  return fields
+}
+
+// POST /deliveries — "Add Delivery" screen on the construction panel / calendar
 exports.createDelivery = asyncHandler(async (req, res) => {
   const { title, leadId, sectionLocation, deliveryDate, description, notes, attachments } = req.body
   if (!leadId) return badRequest(res, 'leadId is required')
@@ -212,6 +233,33 @@ exports.createDelivery = asyncHandler(async (req, res) => {
   })
 
   return created(res, { delivery }, 'Delivery added')
+})
+
+// PATCH /deliveries/:deliveryId — edit calendar-style delivery (incl. PM / installer / reminders)
+exports.updateDelivery = asyncHandler(async (req, res) => {
+  const delivery = await Delivery.findById(req.params.deliveryId)
+  if (!delivery) return notFound(res, 'Delivery not found')
+
+  if (['delivered', 'cancelled'].includes(delivery.status)) {
+    return badRequest(res, `Cannot edit a delivery with status ${delivery.status}`)
+  }
+
+  const fields = applyConstructionDeliveryFieldsFromBody(req.body)
+  const staffFields = await applyStaffFieldsFromBody(req.body, req.user?._id)
+  const hasScalar = Object.keys(fields).length > 0
+  const hasStaff = Object.keys(staffFields).length > 0
+  if (!hasScalar && !hasStaff) {
+    return badRequest(res, 'At least one editable field is required')
+  }
+
+  Object.assign(delivery, fields, staffFields)
+  await delivery.save()
+
+  const populated = await Delivery.findById(delivery._id)
+    .populate('leadId', 'projectName jobId location')
+    .lean()
+  const card = await buildDeliveryCard(populated)
+  return success(res, { delivery: populated, card }, 'Delivery updated')
 })
 
 exports.markReceived = asyncHandler(async (req, res) => {

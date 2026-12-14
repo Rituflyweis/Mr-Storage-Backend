@@ -18,7 +18,8 @@ const logisticsNavCtrl = require('../../controllers/construction/logisticsNav.co
 router.use('/chat', require('../admin/chat.routes'))
 
 const validate = require('../../middleware/validate')
-const { param } = require('express-validator')
+const { body, param } = require('express-validator')
+const { deliveryStaffFieldsValidators } = require('../../validators/deliveryStaffFields.validators')
 const { businessUnitQueryValidator } = require('../../utils/businessUnit')
 const businessUnitQuery = [businessUnitQueryValidator(), validate]
 // Dashboard
@@ -93,7 +94,32 @@ router.post('/material-requests/:requestId/items/:itemId/deliver', materialReque
 
 // Delivery Tracking (static routes before param routes)
 router.post('/deliveries/scan-bundle', deliveryCtrl.scanBundle)
-router.post('/deliveries', deliveryCtrl.createDelivery)
+const constructionDeliveryWriteValidators = [
+  body('title').optional().isString().trim(),
+  body('sectionLocation').optional().isString().trim(),
+  body('deliveryDate').optional().isISO8601(),
+  body('description').optional().isString().trim(),
+  body('notes').optional().isString().trim(),
+  body('attachments').optional().isArray(),
+  ...deliveryStaffFieldsValidators,
+]
+
+router.post(
+  '/deliveries',
+  [
+    body('leadId').isMongoId(),
+    body('deliveryDate').notEmpty(),
+    ...constructionDeliveryWriteValidators,
+  ],
+  validate,
+  deliveryCtrl.createDelivery
+)
+router.patch(
+  '/deliveries/:deliveryId',
+  [param('deliveryId').isMongoId(), ...constructionDeliveryWriteValidators],
+  validate,
+  deliveryCtrl.updateDelivery
+)
 router.get('/deliveries/filters', deliveryCtrl.getDeliveryFilters)
 router.get('/deliveries/export', deliveryCtrl.exportDeliveries)
 router.get('/deliveries', deliveryCtrl.getDeliveries)

@@ -1,6 +1,7 @@
 # Delivery staff reminders (PM + installer)
 
-> **Full Plant + Admin Plant handoff (flow, req/res):** [`delivery-staff-reminders-plant-admin-fe.md`](./delivery-staff-reminders-plant-admin-fe.md)
+> **Full Plant + Admin Plant handoff (flow, req/res):** [`delivery-staff-reminders-plant-admin-fe.md`](./delivery-staff-reminders-plant-admin-fe.md)  
+> **Construction Add/Edit calendar delivery:** [`2026-11-23/construction-delivery-staff-reminders-fe.md`](./2026-11-23/construction-delivery-staff-reminders-fe.md)
 
 **Audience:** Frontend — load scheduler / delivery create & edit, Send Reminder, contact pickers.
 
