@@ -34,6 +34,7 @@ Upsert happens automatically on create/update when `name` / `phone` / `email` ar
 ```http
 GET /api/plant/delivery-staff-contacts?role=project_manager|installer&search=
 GET /api/admin/plant/delivery-staff-contacts?role=installer&search=john
+GET /api/construction/delivery-staff-contacts?role=project_manager&search=
 ```
 
 **Explicit save**

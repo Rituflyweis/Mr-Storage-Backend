@@ -54,6 +54,10 @@ Projects & Calendar → Add Delivery (or open existing → Edit)
 | Detail (prefill edit form) | `GET` | `/api/construction/deliveries/:deliveryId` |
 | Calendar feed | `GET` | `/api/construction/projects/calendar?month=&year=` |
 | Site POC only | `PUT` | `/api/construction/deliveries/:deliveryId/site-contact` |
+| List PM/installer contacts (picker) | `GET` | `/api/construction/delivery-staff-contacts?role=&search=` |
+| Save contact to directory | `POST` | `/api/construction/delivery-staff-contacts` |
+
+Same request/response as Plant — see [delivery-staff-reminders-plant-admin-fe.md](../delivery-staff-reminders-plant-admin-fe.md) §4 (`{prefix}` → `/api/construction`).
 
 **Admin construction calendar** (same body, no `attachments` in handler today):
 
@@ -92,7 +96,7 @@ Use **Mongo `_id`** as `:deliveryId`.
 
 Phones: **E.164** (e.g. `+15551234567`). At least one of **email** or **phone** per person for that channel to send.
 
-**Contact directory:** Saving PM/installer **upserts** `DeliveryStaffContactDirectory` on the server. Construction role **cannot** call plant `GET /delivery-staff-contacts` today — use **typed fields** on the form (or share a future shared picker API). Optional `directoryContactId` if you copy ids from elsewhere.
+**Contact directory:** Saving PM/installer **upserts** `DeliveryStaffContactDirectory` on the server. Use **`GET /api/construction/delivery-staff-contacts`** for typeahead (same as Plant; `role=project_manager` \| `installer`, optional `search`). Manual entry still works; optional `directoryContactId` on `projectManager` / `installer` when picking from the list.
 
 ---
 
