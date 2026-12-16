@@ -92,6 +92,9 @@ router.put('/material-requests/:requestId/status', materialRequestCtrl.updateMat
 router.post('/material-requests/:requestId/quotations', materialRequestCtrl.createOrderQuotation)
 router.post('/material-requests/:requestId/items/:itemId/deliver', materialRequestCtrl.markOrderItemDelivered)
 
+// PM / installer directory — same handlers as plant (shared `DeliveryStaffContactDirectory`)
+router.use('/delivery-staff-contacts', require('../plant/deliveryStaffContact.routes'))
+
 // Delivery Tracking (static routes before param routes)
 router.post('/deliveries/scan-bundle', deliveryCtrl.scanBundle)
 const constructionDeliveryWriteValidators = [
