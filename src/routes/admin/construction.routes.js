@@ -35,6 +35,8 @@ router.post('/drawings/:docId/reject',
 )
 router.post('/drawings/:docId/comments', [param('docId').isMongoId(), body('text').notEmpty()], validate, ctrl.addDrawingComment)
 
+router.use('/delivery-staff-contacts', require('../plant/deliveryStaffContact.routes'))
+
 router.get('/deliveries',            ctrl.getConstructionDeliveries)
 router.get('/deliveries/export',     ctrl.exportConstructionDeliveries)
 router.get('/deliveries/filters',    ctrl.getConstructionDeliveryFilters)

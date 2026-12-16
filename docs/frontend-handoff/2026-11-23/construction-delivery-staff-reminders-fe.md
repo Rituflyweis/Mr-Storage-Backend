@@ -56,8 +56,9 @@ Projects & Calendar → Add Delivery (or open existing → Edit)
 | Site POC only | `PUT` | `/api/construction/deliveries/:deliveryId/site-contact` |
 | List PM/installer contacts (picker) | `GET` | `/api/construction/delivery-staff-contacts?role=&search=` |
 | Save contact to directory | `POST` | `/api/construction/delivery-staff-contacts` |
+| Same picker (admin web construction) | `GET` / `POST` | `/api/admin/construction/delivery-staff-contacts` |
 
-Same request/response as Plant — see [delivery-staff-reminders-plant-admin-fe.md](../delivery-staff-reminders-plant-admin-fe.md) §4 (`{prefix}` → `/api/construction`).
+Same request/response as Plant — see [delivery-staff-reminders-plant-admin-fe.md](../delivery-staff-reminders-plant-admin-fe.md) §4 (`{prefix}` → `/api/construction` or `/api/admin/construction`).
 
 **Admin construction calendar** (same body, no `attachments` in handler today):
 
