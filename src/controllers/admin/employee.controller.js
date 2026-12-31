@@ -695,13 +695,11 @@ exports.toggleStatus = asyncHandler(async (req, res) => {
   const employee = await User.findOne({ _id: req.params.userId, ...EMPLOYEE_BASE_FILTER })
   if (!employee) return notFound(res, 'Employee not found')
 
-  // Same orphan guard as update/delete: deactivating a plant user with assigned POs
-  // hides those projects from every remaining plant dashboard.
   if (employee.isActive) {
+    // Same ownership check as update/delete: a deactivated plant user's POs vanish from every plant dashboard.
     const blocked = await ownershipBlockReason(employee, { isActive: false })
     if (blocked) return badRequest(res, `Cannot deactivate — ${blocked}`)
   }
-
   employee.isActive = !employee.isActive
   await employee.save()
   if (!employee.isActive) kickStaffSession(employee._id)

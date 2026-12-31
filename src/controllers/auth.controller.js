@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
 const User = require('../models/User')
+const { loadCustomRole } = require('../utils/customRolePermissions.util')
 const env = require('../config/env')
 const { success, unauthorized, badRequest } = require('../utils/apiResponse')
 const asyncHandler = require('../utils/asyncHandler')
@@ -123,6 +124,7 @@ exports.login = asyncHandler(async (req, res) => {
     metadata: buildRequestAuditMeta(req, { email: user.email, role: user.role }),
   })
 
+  const customRole = user.role !== 'admin' && user.roleRef ? await loadCustomRole(user.roleRef) : null
   return success(res, {
     accessToken,
     refreshToken,
@@ -133,6 +135,9 @@ exports.login = asyncHandler(async (req, res) => {
       email: user.email,
       role: user.role,
       isMainAdmin: user.role === 'admin' ? Boolean(user.isMainAdmin) : false,
+      // Custom role (if any) so the panel can hide menus the role doesn't allow.
+      customRole: customRole ? { _id: String(customRole._id), name: customRole.name } : null,
+      permissions: customRole ? customRole.permissions : null,
     },
   })
 })
