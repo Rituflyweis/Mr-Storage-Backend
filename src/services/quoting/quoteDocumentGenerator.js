@@ -215,7 +215,7 @@ const buildQuoteContext = (payload = {}) => {
       addr: customer.address || payload.streetAddress || '',
       loc: customer.location || payload.cityStateZip || 'TBD',
       email: customer.email || payload.customerEmail || '',
-      size: payload.buildingSize || `${Number(sf).toLocaleString()} SF`,
+      size: payload.buildingSize || (sf > 0 ? `${Number(sf).toLocaleString()} SF` : 'Size per drawings'),
       today: fmtDate(payload.quoteDate ? new Date(payload.quoteDate) : new Date()),
       exp: fmtDate(new Date(Date.now() + 15 * 864e5)),
       res: { jobType: 'Storage', sf, scope: 'both' },
@@ -366,7 +366,12 @@ const buildQuoteContext = (payload = {}) => {
   }
 
   const sf = res.sf || payload.squareFootage || 0
-  const grandSF = sf > 0 ? (grandTotal / sf).toFixed(2) : res.sfPrice
+  const grandSF =
+    sf > 0
+      ? (grandTotal / sf).toFixed(2)
+      : res.sfPrice != null && Number.isFinite(Number(res.sfPrice))
+        ? Number(res.sfPrice).toFixed(2)
+        : null
   const steelFinish = res.steelFinish || payload.steelFinish || payload.finishType || 'red-iron'
 
   const ms = resolveMilestoneContext(payload, grandTotal)
@@ -491,7 +496,7 @@ const generateStorageQuoteHtml = (payload = {}) => {
     <div class="q-price-box">
       <div class="q-price-label">Total Project Investment</div>
       <div class="q-price-val">${fmtMoney(grandTotal)}</div>
-      <div class="q-price-sf">$${grandSF}/SF · ${Number(sf).toLocaleString()} SF · See Statement of Work for full scope</div>
+      <div class="q-price-sf">${[...priceSfLine(grandSF, sf), 'See Statement of Work for full scope'].join(' · ')}</div>
     </div>
     <div class="q-section" style="margin-top:16px;">
       <div class="q-section-title">Building Breakdown</div>
@@ -535,6 +540,21 @@ const generateStorageQuoteHtml = (payload = {}) => {
   </div>`
 }
 
+// "$24.97/SF · 4,500 SF" — omits the parts we don't have instead of printing "$undefined/SF · 0 SF".
+const priceSfLine = (grandSF, sf) => {
+  const parts = []
+  if (grandSF != null && grandSF !== '' && Number.isFinite(Number(grandSF))) parts.push(`$${grandSF}/SF`)
+  if (Number(sf) > 0) parts.push(`${Number(sf).toLocaleString()} SF`)
+  return parts
+}
+
+const weightLine = (res = {}) => {
+  const wt = Number(res.totWt)
+  if (!(wt > 0)) return '—'
+  const trucks = Number(res.trucks) || 0
+  return `${Math.round(wt).toLocaleString()} lbs${trucks > 0 ? ` · ${trucks} truck${trucks !== 1 ? 's' : ''}` : ''}`
+}
+
 const generateQuoteHtml = (payload = {}) => {
   if (isStoragePayload(payload)) return generateStorageQuoteHtml(payload)
 
@@ -566,12 +586,12 @@ const generateQuoteHtml = (payload = {}) => {
       <div class="q-field"><label>Scope</label><p>${scope}${concInclude ? ' + Concrete' : ''}${insulInclude ? ' + Insulation' : ''}</p></div>
       <div class="q-field"><label>Roof System</label><p>${res.isSS ? 'Standing Seam Metal Roof' : '26 GA Galvalume (R-Panel, screw-down)'}</p></div>
       <div class="q-field"><label>Finish Type</label><p>${ctx.finishShort || finishShortLabel(res.steelFinish, {})}</p></div>
-      <div class="q-field"><label>Total Weight</label><p>${Math.round(res.totWt || 0).toLocaleString()} lbs · ${res.trucks || 0} truck${res.trucks !== 1 ? 's' : ''}</p></div>
+      <div class="q-field"><label>Total Weight</label><p>${weightLine(res)}</p></div>
     </div>
     <div class="q-price-box">
       <div class="q-price-label">Total Project Investment</div>
       <div class="q-price-val">${fmtMoney(grandTotal)}</div>
-      <div class="q-price-sf">$${grandSF}/SF · ${Number(sf).toLocaleString()} SF · Freight included${concInclude ? ' · Concrete included' : ''}${insulInclude ? ' · Insulation included' : ''}${(res.pembDrawings || 0) > 0 ? ' · Eng. drawings included' : ''}</div>
+      <div class="q-price-sf">${[...priceSfLine(grandSF, sf), 'Freight included', ...(concInclude ? ['Concrete included'] : []), ...(insulInclude ? ['Insulation included'] : []), ...((res.pembDrawings || 0) > 0 ? ['Eng. drawings included'] : [])].join(' · ')}</div>
     </div>
     <div class="q-two-col">
       <div class="q-section">
@@ -655,7 +675,7 @@ const generateSowHtml = (payload = {}) => {
       <div class="q-price-box" style="margin-top:20px;">
         <div class="q-price-label">Total Project Investment</div>
         <div class="q-price-val">${fmtMoney(ctx.grandTotal)}</div>
-        <div class="q-price-sf">$${ctx.grandSF}/SF · Supply, Delivery &amp; Erection</div>
+        <div class="q-price-sf">${[...priceSfLine(ctx.grandSF, 0), 'Supply, Delivery &amp; Erection'].join(' · ')}</div>
       </div>
     </div>`
   }
@@ -728,7 +748,7 @@ const generateSowHtml = (payload = {}) => {
     <div class="q-price-box" style="margin-top:20px;">
       <div class="q-price-label">Total Project Investment</div>
       <div class="q-price-val">${fmtMoney(grandTotal)}</div>
-      <div class="q-price-sf">$${ctx.grandSF}/SF building · ${scopeTitle}${concInclude ? ' + Concrete' : ''}</div>
+      <div class="q-price-sf">${ctx.grandSF != null ? `$${ctx.grandSF}/SF building · ` : ''}${scopeTitle}${concInclude ? ' + Concrete' : ''}</div>
     </div>
     <div class="q-sign">
       <div class="q-sign-block"><strong>${co.name}</strong><div class="q-sign-line"></div><p>Authorized Signature &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Date</p></div>

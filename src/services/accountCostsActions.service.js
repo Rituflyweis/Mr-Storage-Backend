@@ -1,3 +1,4 @@
+const mongoose = require('mongoose')
 const Expense = require('../models/Expense')
 const FreightBid = require('../models/FreightBid')
 const Delivery = require('../models/Delivery')
@@ -288,6 +289,52 @@ const resolveLogisticsContext = async (approval) => {
   return { delivery, freightBid, invoice }
 }
 
+// Logistics rows can also be a selected freight bid with no payment approval yet
+// (they count toward the Logistics Cost card), so the detail view must open those too.
+const getSelectedBidLogisticsDetail = async (bidId) => {
+  if (!mongoose.Types.ObjectId.isValid(String(bidId))) return null
+  const bid = await FreightBid.findOne({ _id: bidId, status: 'selected' })
+    .populate('carrierId', 'carrierName')
+    .populate({ path: 'deliveryId', populate: { path: 'leadId', select: 'projectName jobId location' } })
+    .lean()
+  if (!bid) return null
+  const delivery = bid.deliveryId || null
+  const amount = round2(bid.quotedAmount)
+  const deliveryNumber = delivery?.deliveryNumber || ''
+  return {
+    id: bid._id,
+    approvalId: null,
+    freightBidId: bid._id,
+    loadId: `FR-${String(bid._id).slice(-5).toUpperCase()}`,
+    deliveryRef: deliveryNumber,
+    deliveryId: deliveryNumber,
+    deliveryMongoId: delivery?._id || null,
+    totalLogisticsCost: amount,
+    totalLogisticsCostFormatted: formatMoney(amount),
+    invoiceStatus: 'Awaiting carrier invoice',
+    paymentStatus: 'Pending',
+    status: 'Awaiting carrier invoice',
+    projectInformation: {
+      projectName: delivery?.leadId?.projectName || '',
+      leadId: delivery?.leadId?._id || null,
+      deliveryDate: delivery?.deliveryDate || bid.estimatedDeliveryDate || null,
+      deliveryId: deliveryNumber,
+    },
+    carrierInformation: {
+      carrier: bid.carrierId?.carrierName || '',
+      logisticCost: amount,
+      paymentStatus: 'Pending',
+    },
+    deliveryLink: {
+      deliveryStatus: delivery?.status || '',
+      documents: deliveryDocumentLinks(delivery),
+    },
+    costComparisonSummary: { awardedBid: amount, invoicedAmount: 0, variance: 0 },
+    invoiceDetails: null,
+    source: 'email_freight_bid',
+  }
+}
+
 exports.getLogisticsCostDetail = async (approvalId) => {
   const approval = await PaymentApproval.findOne({
     _id: approvalId,
@@ -295,7 +342,7 @@ exports.getLogisticsCostDetail = async (approvalId) => {
   })
     .populate('leadId', 'projectName jobId location')
     .lean()
-  if (!approval) return null
+  if (!approval) return getSelectedBidLogisticsDetail(approvalId)
 
   const { delivery, freightBid, invoice } = await resolveLogisticsContext(approval)
 

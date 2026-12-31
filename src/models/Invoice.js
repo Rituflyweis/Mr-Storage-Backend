@@ -1,4 +1,5 @@
 const mongoose = require('mongoose')
+const { computeChargedInvoiceTotals } = require('../utils/invoiceTotals.util')
 const {
   INVOICE_STATUSES,
   INVOICE_VALUE_TYPES,
@@ -158,6 +159,8 @@ const InvoiceSchema = new mongoose.Schema(
     /** Figma misc invoice tab — Maintenance, Software, Security, etc. */
     serviceCategory:   { type: String, default: '', trim: true },
     quotationId:       { type: mongoose.Schema.Types.ObjectId, ref: 'Quotation', default: null },
+    // Issuing company: 'SBD' Steel Building Depot (default) or 'SM' Storage Materials.
+    companyBrand:      { type: String, enum: ['SBD', 'SM', null], default: null },
     createdBy:         { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     invoiceNumber:     { type: String, unique: true },
     description: { type: String, default: '' },
@@ -294,6 +297,17 @@ InvoiceSchema.index({ 'payableWorkflow.freightBidId': 1 }, { sparse: true })
 
 InvoiceSchema.pre('save', function setDueDate(next) {
   this.dueDate = computeInvoiceDueDate(this.date, this.daysToPay)
+  next()
+})
+
+// Keep the stored total equal to the total the invoice shows (tax included) while unpaid,
+// so Accounts cards, lists, P/L and exports read the same number as the invoice detail.
+InvoiceSchema.pre('save', function syncChargedTotal(next) {
+  if (this.status !== 'paid') {
+    const { tax, totalAmount } = computeChargedInvoiceTotals(this)
+    if (Number(this.tax || 0) !== Number(tax || 0)) this.tax = tax
+    if (Number(this.totalAmount || 0) !== Number(totalAmount || 0)) this.totalAmount = totalAmount
+  }
   next()
 })
 

@@ -155,9 +155,18 @@ const repairBillingAddressFromLines = (addr) => {
   return a
 }
 
-exports.getDefaultBillingAddress = () => {
-  const company = getInvoiceCompany()
+exports.getDefaultBillingAddress = (brand) => {
+  const company = getInvoiceCompany(brand)
   return billingAddressFromLines(company.name, company.addressLines || [])
+}
+
+/** True when the address is the untouched default of some brand (safe to swap on a brand switch). */
+exports.isDefaultBillingAddressFor = (addr, brand) => {
+  if (!addressHasContent(addr)) return true
+  const a = normalizeAddress(addr)
+  const d = exports.getDefaultBillingAddress(brand)
+  const norm = (x) => String(x || '').trim().toLowerCase()
+  return norm(a.companyName) === norm(d.companyName) && norm(a.line1) === norm(d.line1)
 }
 
 exports.getDefaultBankDetails = () => normalizeBankDetails(getCompanyDefaultBankDetails())
@@ -176,7 +185,7 @@ exports.applyInvoiceBillingFields = (target, body = {}) => {
 
 exports.ensureInvoiceBillingDefaultsOnCreate = (target, { invoiceType } = {}) => {
   if (!addressHasContent(target.billingAddress)) {
-    target.billingAddress = exports.getDefaultBillingAddress()
+    target.billingAddress = exports.getDefaultBillingAddress(target.companyBrand)
   } else {
     target.billingAddress = normalizeAddress(target.billingAddress)
   }
@@ -196,7 +205,7 @@ exports.ensureInvoiceBillingDefaultsOnCreate = (target, { invoiceType } = {}) =>
 exports.resolveInvoiceBillingForResponse = (invoiceLike) => {
   const billingAddress = addressHasContent(invoiceLike?.billingAddress)
     ? repairBillingAddressFromLines(invoiceLike.billingAddress)
-    : exports.getDefaultBillingAddress()
+    : exports.getDefaultBillingAddress(invoiceLike?.companyBrand)
   const bankDetails = bankHasContent(invoiceLike?.bankDetails)
     ? normalizeBankDetails(invoiceLike.bankDetails)
     : exports.getDefaultBankDetails()

@@ -136,9 +136,23 @@ exports.updateCustomQuote = asyncHandler(async (req, res) => {
   delete doc.createdBy
   Object.assign(existing, doc)
   await existing.save()
+  // Lazy require: quotation.controller pulls in a lot of modules.
+  const { syncLinkedQuotationFromUpdatedCustomQuote } = require('../common/quotation.controller')
+  const quotationSync = await syncLinkedQuotationFromUpdatedCustomQuote({ customQuote: existing, user: req.user })
   const quotation = await findLinkedQuotation(existing._id)
   const conversion = buildEstimateConversionMeta(quotation)
-  return success(res, formatCustomQuoteResponse(existing.toObject(), conversion), 'Custom quote updated')
+  return success(
+    res,
+    {
+      ...formatCustomQuoteResponse(existing.toObject(), conversion),
+      quotationSync: {
+        synced: quotationSync.synced,
+        skippedReason: quotationSync.skippedReason,
+        approvalStatus: quotationSync.approvalStatus,
+      },
+    },
+    'Custom quote updated'
+  )
 })
 
 // DELETE /custom-quotes/:id

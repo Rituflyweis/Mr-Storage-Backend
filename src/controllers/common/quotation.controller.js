@@ -1,6 +1,7 @@
 const Quotation = require("../../models/Quotation");
 const EstimateQuote = require("../../models/EstimateQuote");
 const CustomQuote = require("../../models/CustomQuote");
+const { resolveCompanyKey, getCompanyInfo } = require("../../services/quoting/companyInfo");
 const QuoteSummary = require("../../models/QuoteSummary");
 const Lead = require("../../models/Lead");
 const Customer = require("../../models/Customer");
@@ -12,6 +13,7 @@ const {
   generateAssembledHtml,
   generateQuotePdf: generateAssembledQuotePdf,
 } = require("../../services/quoting/quoteDocumentGenerator");
+const { parseBuildingSize } = require("../../utils/buildingSize.util");
 const {
   success,
   created,
@@ -576,6 +578,7 @@ const mapEstimateToQuotationPayload = (estimate = {}, lead, reqUser) => {
     preparedBy: reqUser.name || "",
     companyName: estimate.leadCompanyName || "",
     location: estimate.cityStateZip || "",
+    companyBrand: resolveCompanyKey(estimate.companyBrand) || resolveCompanyKey(estimate.company) || null,
     buildingType: estimate.jobType || "",
     sqft: sqft > 0 ? String(sqft) : "",
     totalArea: sqft > 0 ? sqft : null,
@@ -643,6 +646,9 @@ const mapCustomQuoteToQuotationPayload = (customQuote = {}, lead, reqUser) => {
   }));
 
   const expDays = toNumber(customQuote.expDays, 15);
+  // Custom quotes store size as free text ("30x150x10"); derive area and $/SF from it.
+  const parsedSize = parseBuildingSize(customQuote.size);
+  const area = parsedSize.area > 0 ? parsedSize.area : null;
 
   return {
     sourceEstimateId: null,
@@ -654,8 +660,14 @@ const mapCustomQuoteToQuotationPayload = (customQuote = {}, lead, reqUser) => {
     preparedBy: reqUser.name || customQuote.employeeName || "",
     companyName: customQuote.customer || "",
     location: customQuote.location || "",
+    companyBrand: resolveCompanyKey(customQuote.company) || null,
     buildingType: "Custom",
     sqft: String(customQuote.size || "").trim(),
+    width: parsedSize.width,
+    length: parsedSize.length,
+    height: parsedSize.height,
+    totalArea: area,
+    psf: area ? Number((finalPrice / area).toFixed(2)) : null,
     specialNote: customQuote.additional || "",
     clientNotes: customQuote.additional || "",
     exclusions: Array.isArray(customQuote.exclusions) ? customQuote.exclusions : [],
@@ -775,6 +787,66 @@ exports.syncLinkedQuotationFromUpdatedEstimate = async ({ estimate, user } = {})
       approvalStatus: quotation.approval?.status || "not_submitted",
       source: "estimate_update",
       sourceEstimateId: estimate._id,
+    },
+  });
+  return withStatus({ synced: true, skippedReason: null, quotation, ...approvalChange });
+};
+
+// Same as the estimate sync above, for quotations created from a custom quote. Without this,
+// editing a custom quote after "Create Quotation" left the quotation on the old price/size.
+exports.syncLinkedQuotationFromUpdatedCustomQuote = async ({ customQuote, user } = {}) => {
+  const withStatus = (payload) => ({
+    ...payload,
+    approvalStatus: payload.quotation?.approval?.status || null,
+    workflowStatus: getWorkflowStatus(payload.quotation),
+  });
+  if (!customQuote?._id) {
+    return withStatus({ synced: false, skippedReason: "missing_custom_quote", quotation: null });
+  }
+  const quotation = await Quotation.findOne({ sourceCustomQuoteId: customQuote._id }).sort({
+    createdAt: -1,
+  });
+  if (!quotation) {
+    return withStatus({ synced: false, skippedReason: "not_converted", quotation: null });
+  }
+  if (!EDITABLE_QUOTATION_STATUSES.includes(quotation.status)) {
+    return withStatus({ synced: false, skippedReason: "quotation_not_editable", quotation });
+  }
+
+  const prevPrice = quotation.finalPrice || quotation.basePrice;
+  const payload = mapCustomQuoteToQuotationPayload(
+    typeof customQuote.toObject === "function" ? customQuote.toObject() : customQuote,
+    { _id: quotation.leadId, customerId: quotation.customerId },
+    user
+  );
+  for (const [key, value] of Object.entries(payload)) {
+    if (ESTIMATE_SYNC_SKIP_KEYS.has(key)) continue;
+    if (["proposalDate", "validTill", "preparedBy"].includes(key)) continue;
+    quotation[key] = value;
+  }
+  const approvalChange = applyVersionedApprovalOnQuotationEdit(quotation, user, {
+    sourceLabel: "custom quote update",
+  });
+  await quotation.save();
+
+  if ((quotation.finalPrice || quotation.basePrice) !== prevPrice) {
+    await Lead.findByIdAndUpdate(quotation.leadId, {
+      quoteValue: quotation.finalPrice || quotation.basePrice || 0,
+    });
+  }
+
+  await auditService.log({
+    type: "quotation",
+    action: AUDIT_ACTIONS.QUOTATION_EDITED,
+    leadId: quotation.leadId,
+    customerId: quotation.customerId,
+    performedBy: user._id,
+    metadata: {
+      quotationId: quotation._id,
+      versionNumber: quotation.versionNumber,
+      approvalStatus: quotation.approval?.status || "not_submitted",
+      source: "custom_quote_update",
+      sourceCustomQuoteId: customQuote._id,
     },
   });
   return withStatus({ synced: true, skippedReason: null, quotation, ...approvalChange });
@@ -1069,6 +1141,13 @@ exports.createQuotation = asyncHandler(async (req, res) => {
   const { quoteNumber: _ignoredClientQuoteNumber, ...payload } = req.body;
   delete payload.customerId;
   payload.customerId = lead.customerId;
+  if (payload.companyBrand !== undefined) {
+    const brand = resolveCompanyKey(payload.companyBrand);
+    if (payload.companyBrand !== null && payload.companyBrand !== "" && !brand) {
+      return badRequest(res, "companyBrand must be SM (Storage Materials) or SBD (Steel Building Depot)");
+    }
+    payload.companyBrand = brand;
+  }
   const quoteNumber = await generateQuoteNumber();
   const pricing = computeQuotePricing(payload);
 
@@ -1251,7 +1330,7 @@ exports.downloadQuotationPdf = asyncHandler(async (req, res) => {
 
   try {
     let pdfPayload = mapQuotationToDocumentPayload(quotation.toObject(), customer || {}, sourceEstimate);
-    if (!sourceEstimate && quotation.sourceCustomQuoteId) {
+    if (!sourceEstimate && !quotation.companyBrand && quotation.sourceCustomQuoteId) {
       const cq = await CustomQuote.findById(quotation.sourceCustomQuoteId).lean();
       if (cq?.company) {
         pdfPayload.companyBrand = cq.company;
@@ -1277,6 +1356,49 @@ exports.downloadQuotationPdf = asyncHandler(async (req, res) => {
   }
 });
 
+// PATCH /api/quotations/:quotationId/brand — switch the letterhead (SM ↔ SBD).
+// Price and scope don't change, so this does not reset approval and works after approval
+// or sending. Only an accepted quotation is locked (the customer signed that document).
+exports.updateQuotationBrand = asyncHandler(async (req, res) => {
+  const quotation = await Quotation.findById(req.params.quotationId);
+  if (!quotation) return notFound(res, "Quotation not found");
+  const { error: accessError, code } = await checkLeadAccess(quotation.leadId, req.user);
+  if (accessError) return code === 404 ? notFound(res, accessError) : forbidden(res, accessError);
+
+  const brand = resolveCompanyKey(req.body.companyBrand);
+  if (!brand) return badRequest(res, "companyBrand must be SM (Storage Materials) or SBD (Steel Building Depot)");
+  if (quotation.status === "accepted") {
+    return badRequest(res, "This quotation was accepted by the customer; its company can no longer be changed");
+  }
+
+  const previous = quotation.companyBrand || null;
+  quotation.companyBrand = brand;
+  await quotation.save();
+
+  // Keep the source estimate / custom quote on the same brand so re-syncs don't flip it back.
+  if (quotation.sourceEstimateId) {
+    await EstimateQuote.updateOne({ _id: quotation.sourceEstimateId }, { $set: { companyBrand: brand } });
+  }
+  if (quotation.sourceCustomQuoteId) {
+    await CustomQuote.updateOne({ _id: quotation.sourceCustomQuoteId }, { $set: { company: brand } });
+  }
+
+  await auditService.log({
+    type: "quotation",
+    action: AUDIT_ACTIONS.QUOTATION_EDITED,
+    leadId: quotation.leadId,
+    customerId: quotation.customerId,
+    performedBy: req.user._id,
+    metadata: { quotationId: quotation._id, field: "companyBrand", from: previous, to: brand },
+  });
+
+  return success(
+    res,
+    { quotationId: quotation._id, quoteNumber: quotation.quoteNumber, companyBrand: brand, company: getCompanyInfo(brand).name },
+    "Quotation company updated"
+  );
+});
+
 exports.updateQuotation = asyncHandler(async (req, res) => {
   const quotation = await Quotation.findById(req.params.quotationId);
   if (!quotation) return notFound(res, "Quotation not found");
@@ -1288,6 +1410,7 @@ exports.updateQuotation = asyncHandler(async (req, res) => {
 
   // Per spec line 614: same fields as POST except quoteNumber (never editable)
   const ALLOWED = [
+    "companyBrand",
     "buildingType",
     "basePrice",
     "maxPrice",
@@ -1342,6 +1465,11 @@ exports.updateQuotation = asyncHandler(async (req, res) => {
     "changeNote",
   ];
   const prevBasePrice = quotation.basePrice;
+  if (req.body.companyBrand !== undefined && req.body.companyBrand !== null) {
+    const brand = resolveCompanyKey(req.body.companyBrand);
+    if (!brand) return badRequest(res, "companyBrand must be SM (Storage Materials) or SBD (Steel Building Depot)");
+    req.body.companyBrand = brand;
+  }
   ALLOWED.forEach((k) => {
     if (req.body[k] !== undefined) quotation[k] = req.body[k];
   });

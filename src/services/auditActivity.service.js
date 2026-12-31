@@ -1,3 +1,4 @@
+const { escapeRegex } = require('../utils/customerLookup.util')
 const AuditLog = require('../models/AuditLog')
 const User = require('../models/User')
 const { formatAuditActivityMessage } = require('../utils/auditActivityMessage')
@@ -75,7 +76,7 @@ const getEmployeesAuditLog = async (query = {}) => {
   if (role) filter.role = role
   if (isActive !== undefined) filter.isActive = isActive === 'true'
   if (search && search.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     filter.$or = [{ name: regex }, { email: regex }]
   }
 

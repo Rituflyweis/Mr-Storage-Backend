@@ -52,6 +52,12 @@ router.get(
 router.get("/:quotationId/pdf", ctrl.downloadQuotationPdf);
 router.get("/:quotationId", ctrl.getQuotation);
 router.put("/:quotationId", ctrl.updateQuotation);
+router.patch(
+  "/:quotationId/brand",
+  [body("companyBrand").isString().notEmpty()],
+  validate,
+  ctrl.updateQuotationBrand
+);
 router.delete("/:quotationId", ctrl.deleteQuotation);
 router.post(
   "/:quotationId/submit-approval",

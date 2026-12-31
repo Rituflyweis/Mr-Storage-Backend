@@ -13,6 +13,7 @@ const {
   forbidden,
   badRequest,
 } = require("../../utils/apiResponse");
+const { lookupCustomersForSalesRep, buildCustomerTextSearch } = require("../../utils/customerLookup.util");
 const asyncHandler = require("../../utils/asyncHandler");
 const { AUDIT_ACTIONS, CLOSED_STAGES } = require("../../config/constants");
 const {
@@ -54,6 +55,18 @@ const salesCanAccessCustomer = async (salesId, customerId) => {
   return visible.some((id) => String(id) === String(customerId));
 };
 
+// Customer picker (Add New Lead): search every customer so reps attach the lead to the
+// existing record instead of creating a duplicate. Returns contact fields only.
+exports.lookupCustomers = asyncHandler(async (req, res) => {
+  const visibleCustomerIds = await getSalesVisibleCustomerIds(req.user._id);
+  const data = await lookupCustomersForSalesRep({
+    search: req.query.search,
+    limit: req.query.limit,
+    visibleCustomerIds,
+  });
+  return success(res, data);
+});
+
 exports.getCustomerStats = asyncHandler(async (req, res) => {
   const salesId = req.user._id;
   const now = new Date();
@@ -94,6 +107,8 @@ exports.getCustomerStats = asyncHandler(async (req, res) => {
   ]);
 
   return success(res, {
+    // Sales → Customers is the signed-in rep's own customers (customers on their leads).
+    scope: "my_customers",
     total,
     active,
     newThisMonth,
@@ -112,14 +127,8 @@ exports.getCustomers = asyncHandler(async (req, res) => {
     { _id: { $in: visibleCustomerIds } },
     req.query,
   );
-  if (search && search.trim()) {
-    const regex = new RegExp(search.trim(), "i");
-    filter.$or = [
-      { firstName: regex },
-      { email: regex },
-      { customerId: regex },
-    ];
-  }
+  const textSearch = buildCustomerTextSearch(search);
+  if (textSearch) filter.$and = [...(filter.$and || []), textSearch];
   if (isActive === "true") filter.isActive = true;
   else if (isActive === "false") filter.isActive = false;
 

@@ -104,6 +104,27 @@ const sumLineTaxAmounts = (invoice) => {
 }
 
 /**
+ * Keep `totalAmount = subtotal + markup − discount + tax` after tax changes.
+ * Before this, tax was written to `invoice.tax` but the total stayed at the subtotal
+ * (INV-0056: subtotal $108,000 + tax $7,830 showed total $108,000).
+ * Only re-totals when the stored total still follows that formula (with the old or no tax),
+ * so a manually entered total is never overwritten.
+ */
+const syncInvoiceTotalWithTax = (invoice, previousTax = 0) => {
+  if (invoice.status === 'paid') return // never change the total of a settled invoice
+  const pretax = round2(
+    (Number(invoice.subtotal) || 0) + (Number(invoice.markupTotal) || 0) - (Number(invoice.discount) || 0),
+  )
+  const tax = round2(invoice.tax)
+  const currentTotal = round2(invoice.totalAmount)
+  const followsFormula =
+    !currentTotal ||
+    Math.abs(currentTotal - pretax) < 0.51 ||
+    Math.abs(currentTotal - (pretax + round2(previousTax))) < 0.51
+  if (followsFormula) invoice.totalAmount = round2(pretax + tax)
+}
+
+/**
  * Persist AvaTax/local snapshot on invoice.avalara.
  * Estimates (SalesOrder / testOnly / Saved) must NOT overwrite an existing
  * quote/line tax — that caused INV totals like tax $14,437 vs correct $3,259.
@@ -133,6 +154,7 @@ const applyAvalaraSnapshot = (invoice, snapshot) => {
     }
     // else: keep quote/line tax; AvaTax figure stays on invoice.avalara.totalTax only
   }
+  syncInvoiceTotalWithTax(invoice, existingTax)
   if (snapshot.totalTaxable != null) {
     invoice.taxableSales = round2(snapshot.totalTaxable)
     invoice.taxCollected = committed ? round2(snapshot.totalTax) : invoice.taxCollected

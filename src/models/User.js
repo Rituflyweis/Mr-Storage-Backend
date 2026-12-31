@@ -10,6 +10,9 @@ const UserSchema = new mongoose.Schema(
     mobile:   { type: String, default: '', trim: true },
     avatar:   { type: String, default: '' },
     role:       { type: String, enum: USER_ROLES, required: true },
+    // Optional custom role (Admin → Role Permissions). `role` stays the login panel
+    // (sales/plant/construction/account); `roleRef` is the job role shown on the employee.
+    roleRef:    { type: mongoose.Schema.Types.ObjectId, ref: 'Role', default: null, index: true },
     isMainAdmin: { type: Boolean, default: false },
     department: { type: String, default: '', trim: true },
     isActive:           { type: Boolean, default: true },

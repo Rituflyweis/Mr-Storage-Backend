@@ -1,7 +1,9 @@
+const { ownershipBlockReason } = require('../../utils/employeeOwnership.util')
 const Role = require('../../models/Role')
 const User = require('../../models/User')
 const asyncHandler = require('../../utils/asyncHandler')
 const { success, created, notFound, badRequest } = require('../../utils/apiResponse')
+const { PANEL_ROLES, inferBaseRole } = require('../../utils/customRole.util')
 
 exports.listRoles = asyncHandler(async (req, res) => {
   const roles = await Role.find().sort({ createdAt: -1 }).lean()
@@ -9,11 +11,11 @@ exports.listRoles = asyncHandler(async (req, res) => {
   const rolesWithCount = await Promise.all(
     roles.map(async (role) => {
       const userCount = await User.countDocuments({ 'roleRef': role._id })
-      const totalPermissions = 12
+      const totalPermissions = 12 * 4 // 12 modules × view/create/edit/delete
       const granted = Object.values(role.permissions || {}).reduce((acc, perm) => {
         return acc + Object.values(perm).filter(Boolean).length
       }, 0)
-      return { ...role, userCount, grantedPermissions: granted, totalPermissions }
+      return { ...role, baseRole: inferBaseRole(role), userCount, grantedPermissions: granted, totalPermissions }
     })
   )
 
@@ -21,7 +23,10 @@ exports.listRoles = asyncHandler(async (req, res) => {
 })
 
 exports.createRole = asyncHandler(async (req, res) => {
-  const { name, description, color, permissions, template } = req.body
+  const { name, description, color, permissions, template, baseRole } = req.body
+  if (baseRole !== undefined && !PANEL_ROLES.includes(baseRole)) {
+    return badRequest(res, `baseRole must be one of: ${PANEL_ROLES.join(', ')}`)
+  }
 
   const exists = await Role.findOne({ name: name.trim() })
   if (exists) return badRequest(res, 'Role name already exists')
@@ -42,6 +47,7 @@ exports.createRole = asyncHandler(async (req, res) => {
     name: name.trim(),
     description: description || '',
     color: color || 'blue',
+    baseRole: baseRole || inferBaseRole({ name, description }),
     permissions: perms,
     createdBy: req.user._id,
   })
@@ -57,7 +63,7 @@ exports.getRole = asyncHandler(async (req, res) => {
     .select('name email role isActive')
     .lean()
 
-  return success(res, { role, users, userCount: users.length })
+  return success(res, { role: { ...role, baseRole: inferBaseRole(role) }, users, userCount: users.length })
 })
 
 exports.updateRole = asyncHandler(async (req, res) => {
@@ -65,14 +71,30 @@ exports.updateRole = asyncHandler(async (req, res) => {
   if (!role) return notFound(res, 'Role not found')
   if (role.isSystem) return badRequest(res, 'System roles cannot be modified')
 
-  const { name, description, color, permissions } = req.body
+  const { name, description, color, permissions, baseRole } = req.body
+  if (baseRole !== undefined && !PANEL_ROLES.includes(baseRole)) {
+    return badRequest(res, `baseRole must be one of: ${PANEL_ROLES.join(', ')}`)
+  }
 
   if (name !== undefined) role.name = name.trim()
   if (description !== undefined) role.description = description
   if (color !== undefined) role.color = color
   if (permissions !== undefined) role.permissions = permissions
 
+  const baseChanged = baseRole !== undefined && baseRole !== role.baseRole
+  if (baseChanged) {
+    // Changing the panel moves every user on this role; block if that orphans leads / POs.
+    const members = await User.find({ roleRef: role._id }).select('_id name role isActive').lean()
+    for (const m of members) {
+      const reason = await ownershipBlockReason(m, { role: baseRole })
+      if (reason) return badRequest(res, `Cannot change this role's panel — ${reason}`)
+    }
+  }
+  if (baseRole !== undefined) role.baseRole = baseRole
+
   await role.save()
+  // Keep everyone on this custom role logging into the right panel.
+  if (baseChanged) await User.updateMany({ roleRef: role._id }, { $set: { role: role.baseRole } })
   return success(res, { role })
 })
 
@@ -81,6 +103,8 @@ exports.deleteRole = asyncHandler(async (req, res) => {
   if (!role) return notFound(res, 'Role not found')
   if (role.isSystem) return badRequest(res, 'System roles cannot be deleted')
 
+  // Employees keep their panel role; only the custom label is removed.
+  await User.updateMany({ roleRef: role._id }, { $set: { roleRef: null } })
   await Role.deleteOne({ _id: role._id })
   return success(res, {}, 'Role deleted')
 })

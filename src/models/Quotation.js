@@ -77,6 +77,8 @@ const QuotationSchema = new mongoose.Schema(
     margin: { type: Number, default: 0 },
 
     buildingType: { type: String, default: "" },
+    // Letterhead for this quote's documents: 'SM' = Storage Materials, 'SBD' = Steel Building Depot.
+    companyBrand: { type: String, enum: ["SM", "SBD"], default: null },
     basePrice: { type: Number, default: 0 },
     maxPrice: { type: Number, default: 0 },
     sqft: { type: String, default: "" },

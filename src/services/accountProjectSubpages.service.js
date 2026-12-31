@@ -1,3 +1,4 @@
+const { escapeRegex } = require('../utils/customerLookup.util')
 const Invoice = require('../models/Invoice')
 const Quotation = require('../models/Quotation')
 const Delivery = require('../models/Delivery')
@@ -208,7 +209,7 @@ exports.listProjectPayments = async (projectId, query = {}) => {
     filtered = rows.filter((r) => r.status.toLowerCase() === want)
   }
   if (query.search?.trim()) {
-    const re = new RegExp(query.search.trim(), 'i')
+    const re = new RegExp(escapeRegex(query.search.trim()), 'i')
     filtered = filtered.filter((r) => re.test(r.invoiceNumber || '') || re.test(r.relatedTo))
   }
 

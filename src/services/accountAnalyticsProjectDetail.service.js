@@ -1,3 +1,4 @@
+const { escapeRegex } = require('../utils/customerLookup.util')
 const Lead = require('../models/Lead')
 const Invoice = require('../models/Invoice')
 const Expense = require('../models/Expense')
@@ -203,7 +204,7 @@ exports.getProjectWiseIncomeDetail = async (projectRef, query = {}) => {
     rows = rows.filter((r) => r.tab === tab)
   }
   if (query.search?.trim()) {
-    const re = new RegExp(query.search.trim(), 'i')
+    const re = new RegExp(escapeRegex(query.search.trim()), 'i')
     rows = rows.filter(
       (r) => re.test(r.invoiceNumber) || re.test(r.description) || re.test(r.incomeTypeLabel)
     )
@@ -447,7 +448,7 @@ exports.getProjectWiseExpenseDetail = async (projectRef, query = {}) => {
     records = records.filter((r) => r.tab === tab)
   }
   if (query.search?.trim()) {
-    const re = new RegExp(query.search.trim(), 'i')
+    const re = new RegExp(escapeRegex(query.search.trim()), 'i')
     records = records.filter(
       (r) =>
         re.test(r.description) ||

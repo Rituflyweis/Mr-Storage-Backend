@@ -49,10 +49,13 @@ const buildTaxPaidMatch = (dateFilter = {}) => {
   }
 }
 
+const CUSTOMER_INVOICE_MATCH = { invoiceType: { $in: ['customer', null] } }
+
 const buildPeriodPL = async (filter, dateFilter) => {
   const [incomeAgg, expenseByCategory, taxAgg, invoiceCountAgg] = await Promise.all([
     Invoice.aggregate([
-      { $match: { ...filter, ...dateFilter, status: 'paid' } },
+      // Revenue = paid customer invoices only. Vendor / carrier / misc payables are costs.
+      { $match: { ...filter, ...dateFilter, status: 'paid', ...CUSTOMER_INVOICE_MATCH } },
       { $group: { _id: null, total: { $sum: '$totalAmount' } } },
     ]),
     Expense.aggregate([
@@ -69,7 +72,7 @@ const buildPeriodPL = async (filter, dateFilter) => {
       },
     ]),
     Invoice.aggregate([
-      { $match: { ...filter, ...dateFilter, status: 'paid' } },
+      { $match: { ...filter, ...dateFilter, status: 'paid', ...CUSTOMER_INVOICE_MATCH } },
       { $group: { _id: null, count: { $sum: 1 } } },
     ]),
   ])
@@ -107,6 +110,11 @@ const buildPeriodPL = async (filter, dateFilter) => {
     taxExpense,
     netProfit,
     paidInvoiceCount,
+    // False when revenue exists but no cost of any kind is recorded — margins are then ~100%
+    // and meaningless, so the UI should say so instead of presenting them as real.
+    // Freight bids alone don't count: they're a small slice of project cost.
+    hasCostData: round2(manualTotal) > 0,
+    freightOnlyCost: round2(manualTotal) <= 0 && bidDirect > 0 ? round2(bidDirect) : 0,
   }
 }
 

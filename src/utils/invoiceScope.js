@@ -1,3 +1,4 @@
+const { escapeRegex } = require('./customerLookup.util')
 const Lead = require('../models/Lead')
 const Customer = require('../models/Customer')
 const { computeInvoiceDueDate } = require('./invoiceDueDate')
@@ -21,7 +22,7 @@ const getScopedLeadIds = async (user) => {
 }
 
 const leadMatchesSearch = async (leadId, search) => {
-  const regex = new RegExp(search.trim(), 'i')
+  const regex = new RegExp(escapeRegex(search.trim()), 'i')
   const matchingCustomerIds = await Customer.find({
     $or: [
       { firstName: regex },
@@ -61,7 +62,7 @@ const resolveInvoiceLeadIds = async (user, { search, leadId } = {}) => {
   }
 
   if (search && search.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     const matchingCustomerIds = await Customer.find({
       $or: [
         { firstName: regex },

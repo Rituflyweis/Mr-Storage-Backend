@@ -1,3 +1,4 @@
+const { escapeRegex } = require("../../utils/customerLookup.util");
 const Customer = require("../../models/Customer");
 const Lead = require("../../models/Lead");
 const POOrder = require("../../models/POOrder");
@@ -13,6 +14,7 @@ const {
   notFound,
   badRequest,
 } = require("../../utils/apiResponse");
+const { lookupCustomers, buildCustomerTextSearch } = require("../../utils/customerLookup.util");
 const asyncHandler = require("../../utils/asyncHandler");
 const { buildDateFilter } = require("../../utils/dateRange");
 const { AUDIT_ACTIONS, INVOICE_STATUSES } = require("../../config/constants");
@@ -63,6 +65,12 @@ const loadCustomerProject = async (customerId, leadId) => {
 
   return { customer, lead };
 };
+// Customer picker (Add New Lead): every customer, not only customers with a PO.
+exports.lookupCustomers = asyncHandler(async (req, res) => {
+  const data = await lookupCustomers({ search: req.query.search, limit: req.query.limit });
+  return success(res, data);
+});
+
 exports.getCustomerStats = asyncHandler(async (req, res) => {
   const poCustomerIds = await getCustomerIdsWithRaisedPO();
   const customerScope = applyCustomerSourceScope(
@@ -77,6 +85,7 @@ exports.getCustomerStats = asyncHandler(async (req, res) => {
     activeProjects,
     notAssigned,
     completed,
+    allCustomers,
   ] = await Promise.all([
     Customer.countDocuments(customerScope),
     Customer.countDocuments({ ...customerScope, isActive: true }),
@@ -84,10 +93,15 @@ exports.getCustomerStats = asyncHandler(async (req, res) => {
     Lead.countDocuments(ACTIVE_PROJECT_MATCH),
     Lead.countDocuments(NOT_ASSIGNED_PROJECT_MATCH),
     Lead.countDocuments(COMPLETED_PROJECT_MATCH),
+    Customer.countDocuments(applyCustomerSourceScope({}, req.query)),
   ]);
 
   return success(res, {
+    // Admin Customer Management lists customers that have a raised PO.
+    // `allCustomers` is every customer record (same scope as Accounts → Customers).
+    scope: "customers_with_po",
     totalCustomers,
+    allCustomers,
     activeCustomers,
     totalProjects,
     activeProjects,
@@ -103,14 +117,8 @@ exports.getAllCustomers = asyncHandler(async (req, res) => {
   const filter = applyCustomerSourceScope({ ...dateFilter }, req.query);
   if (scope === "active") filter.isActive = true;
   else if (isActive !== undefined) filter.isActive = isActive === "true";
-  if (search && search.trim()) {
-    const regex = new RegExp(search.trim(), "i");
-    filter.$or = [
-      { firstName: regex },
-      { email: regex },
-      { customerId: regex },
-    ];
-  }
+  const textSearch = buildCustomerTextSearch(search);
+  if (textSearch) filter.$and = [...(filter.$and || []), textSearch];
 
   const poCustomerIds = await getCustomerIdsWithRaisedPO();
   filter._id = { $in: poCustomerIds };
@@ -153,7 +161,7 @@ exports.getAdminProjectList = asyncHandler(async (req, res) => {
 
   const filter = { ...getProjectScopeFilter(scope), ...dateFilter };
   if (search && search.trim()) {
-    const regex = new RegExp(search.trim(), "i");
+    const regex = new RegExp(escapeRegex(search.trim()), "i");
     const matchingCustomers = await Customer.find({
       $or: [{ firstName: regex }, { email: regex }, { customerId: regex }],
     })

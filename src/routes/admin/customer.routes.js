@@ -19,6 +19,12 @@ const paymentProofRejectValidators = [
 
 // ── Static routes BEFORE /:customerId ─────────────────────────────────────────
 router.get('/stats', ctrl.getCustomerStats)
+router.get(
+  '/lookup',
+  [query('search').optional().isString(), query('limit').optional().isInt({ min: 1, max: 50 })],
+  validate,
+  ctrl.lookupCustomers
+)
 
 router.get(
   '/projects',

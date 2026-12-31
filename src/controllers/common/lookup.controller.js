@@ -1,3 +1,4 @@
+const { escapeRegex } = require('../../utils/customerLookup.util')
 const Customer = require('../../models/Customer')
 const Lead = require('../../models/Lead')
 const POOrder = require('../../models/POOrder')
@@ -10,7 +11,7 @@ const { applyCustomerSourceScope } = require('../../utils/customerImportScope')
 
 const buildCustomerSearchFilter = (search) => {
   if (!search || !search.trim()) return {}
-  const regex = new RegExp(search.trim(), 'i')
+  const regex = new RegExp(escapeRegex(search.trim()), 'i')
   return {
     $or: [
       { firstName: regex },
@@ -24,7 +25,7 @@ const buildCustomerSearchFilter = (search) => {
 
 const buildLeadSearchFilter = async (search) => {
   if (!search || !search.trim()) return {}
-  const regex = new RegExp(search.trim(), 'i')
+  const regex = new RegExp(escapeRegex(search.trim()), 'i')
   const matchingCustomerIds = await Customer.find({
     $or: [
       { firstName: regex },

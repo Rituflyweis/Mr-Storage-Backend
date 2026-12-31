@@ -1,3 +1,4 @@
+const { escapeRegex } = require('../../utils/customerLookup.util')
 const Vendor = require('../../models/Vendor')
 const ShipperRequest = require('../../models/ShipperRequest')
 const generateVendorCode = require('../../utils/generateVendorCode')
@@ -71,7 +72,7 @@ const buildVendorListFilter = (query) => {
   if (materialType) filter.materialTypes = materialType
 
   if (query.search?.trim()) {
-    const regex = new RegExp(query.search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(query.search.trim()), 'i')
     filter.$or = [
       { vendorName: regex },
       { contactName: regex },

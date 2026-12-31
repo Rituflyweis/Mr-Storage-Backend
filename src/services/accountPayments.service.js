@@ -1,3 +1,4 @@
+const { escapeRegex } = require('../utils/customerLookup.util')
 const Lead = require('../models/Lead')
 const Customer = require('../models/Customer')
 const Expense = require('../models/Expense')
@@ -322,7 +323,7 @@ const loadScopedLeads = async (query = {}) => {
   const filter = buildFinancialLeadMatch()
 
   if (search?.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     const customers = await Customer.find({
       $or: [{ firstName: regex }, { lastName: regex }, { email: regex }],
     })
@@ -430,7 +431,7 @@ const loadAdminWipEligibleLeads = async (query = {}) => {
   if (clientId) filter._id = clientId
 
   if (search?.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     const customers = await Customer.find({
       $or: [{ firstName: regex }, { lastName: regex }, { email: regex }],
     })
@@ -614,7 +615,7 @@ exports.listOrderOptions = async (query = {}) => {
   }
 
   if (search?.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     const customers = await Customer.find({
       $or: [{ firstName: regex }, { lastName: regex }, { email: regex }],
     })

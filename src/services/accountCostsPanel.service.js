@@ -551,42 +551,34 @@ exports.listFreightRecords = async (query) => {
   return { rows, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 } }
 }
 
-exports.getLogisticsSummary = async () => {
-  const stats = await PaymentApproval.aggregate([
-    { $match: { payeeType: { $in: ['carrier', 'delivery_company'] } } },
-    {
-      $group: {
-        _id: null,
-        totalCost: { $sum: '$amount' },
-        pendingCount: { $sum: { $cond: [{ $in: ['$status', ['pending', 'under_review']] }, 1, 0] } },
-        disputedCount: { $sum: { $cond: [{ $eq: ['$status', 'disputed'] }, 1, 0] } },
-      },
-    },
-  ])
-  const s = stats[0] || {}
-  const freightSelected = await FreightBid.aggregate([
-    { $match: { status: 'selected' } },
-    { $group: { _id: null, total: { $sum: '$quotedAmount' } } },
-  ])
-  const bidTotal = freightSelected[0]?.total || 0
-  return {
-    totalLogisticsCost: round2((s.totalCost || 0) + bidTotal),
-    totalSavings: 0,
-    pendingInvoices: s.pendingCount || 0,
-    disputedItems: s.disputedCount || 0,
-  }
-}
+/**
+ * One record set for the Logistics Cost card AND table: carrier / delivery-company payment
+ * approvals, plus selected freight bids that don't have an approval yet. The card used to add
+ * every selected bid on top of approvals (double-counting bids that had an approval) while the
+ * table listed approvals only — so the card read $8,000 and the table "No logistics records".
+ */
+const loadLogisticsRecordSet = async (query = {}) => {
+  const approvalFilter = { payeeType: { $in: ['carrier', 'delivery_company'] } }
+  if (query.status) approvalFilter.status = query.status
+  if (query.projectId || query.leadId) approvalFilter.leadId = query.projectId || query.leadId
 
-exports.listLogisticsRecords = async (query) => {
-  const { page, limit, skip } = paginate(query)
-  const filter = { payeeType: { $in: ['carrier', 'delivery_company'] } }
-  if (query.status) filter.status = query.status
-  if (query.projectId || query.leadId) filter.leadId = query.projectId || query.leadId
-  const [rows, total] = await Promise.all([
-    PaymentApproval.find(filter).populate('leadId', 'projectName').sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
-    PaymentApproval.countDocuments(filter),
+  const bidFilter = { status: 'selected' }
+  if (query.projectId || query.leadId) {
+    bidFilter.deliveryId = { $in: await Delivery.find({ leadId: query.projectId || query.leadId }).distinct('_id') }
+  }
+
+  const [approvals, bids, bidApprovals] = await Promise.all([
+    PaymentApproval.find(approvalFilter).populate('leadId', 'projectName').sort({ createdAt: -1 }).lean(),
+    FreightBid.find(bidFilter)
+      .populate('carrierId', 'carrierName')
+      .populate({ path: 'deliveryId', select: 'deliveryNumber leadId', populate: { path: 'leadId', select: 'projectName' } })
+      .sort({ selectedAt: -1 })
+      .lean(),
+    PaymentApproval.find({ linkedType: 'freight_bid' }).select('linkedId').lean(),
   ])
-  const mapped = rows.map((r) => ({
+  const bidsWithApproval = new Set(bidApprovals.map((a) => String(a.linkedId)))
+
+  const approvalRows = approvals.map((r) => ({
     id: r._id,
     approvalId: r._id,
     loadId: r.paymentId,
@@ -596,11 +588,57 @@ exports.listLogisticsRecords = async (query) => {
     project: r.leadId?.projectName || '',
     finalAmount: round2(r.amount),
     date: r.createdAt,
-    approvalStatus: r.status === 'approved' ? 'Approved' : r.status === 'under_review' ? 'Under Review' : 'Pending',
+    approvalStatus: r.status === 'approved' ? 'Approved' : r.status === 'under_review' ? 'Under Review' : r.status === 'disputed' ? 'Disputed' : 'Pending',
     paymentStatus: r.paidAt ? 'Paid' : r.status === 'approved' ? 'Invoiced' : 'Pending',
     status: r.paidAt ? 'Paid' : r.status === 'approved' ? 'Invoiced' : 'Pending',
+    source: 'payment_approval',
+    _rawStatus: r.status,
   }))
-  return { rows: mapped, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 } }
+
+  // Status filter applies to approvals; selected bids without an approval are "Pending".
+  const includeBids = !query.status || ['pending'].includes(String(query.status))
+  const bidRows = includeBids
+    ? bids
+        .filter((b) => !bidsWithApproval.has(String(b._id)))
+        .map((b) => ({
+          id: b._id,
+          approvalId: null,
+          bidId: b._id,
+          loadId: `FR-${String(b._id).slice(-5).toUpperCase()}`,
+          deliveryId: b.deliveryId?.deliveryNumber || '',
+          deliveryRef: b.deliveryId?.deliveryNumber || '',
+          deliveryCompany: b.carrierId?.carrierName || '',
+          project: b.deliveryId?.leadId?.projectName || '',
+          finalAmount: round2(b.quotedAmount),
+          date: b.selectedAt,
+          approvalStatus: 'Pending',
+          paymentStatus: 'Pending',
+          status: 'Pending',
+          source: 'email_freight_bid',
+          _rawStatus: 'pending',
+        }))
+    : []
+
+  return [...approvalRows, ...bidRows].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
+}
+
+exports.getLogisticsSummary = async (query = {}) => {
+  const records = await loadLogisticsRecordSet(query)
+  return {
+    totalLogisticsCost: round2(records.reduce((sum, r) => sum + (Number(r.finalAmount) || 0), 0)),
+    totalSavings: 0,
+    pendingInvoices: records.filter((r) => ['pending', 'under_review'].includes(r._rawStatus)).length,
+    disputedItems: records.filter((r) => r._rawStatus === 'disputed').length,
+    recordCount: records.length,
+  }
+}
+
+exports.listLogisticsRecords = async (query) => {
+  const { page, limit, skip } = paginate(query)
+  const records = await loadLogisticsRecordSet(query)
+  const rows = records.slice(skip, skip + limit).map(({ _rawStatus, ...r }) => r)
+  const total = records.length
+  return { rows, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 } }
 }
 
 exports.lookupDeliveryForLogistics = async (deliveryRef) => {
@@ -802,6 +840,7 @@ exports.getVarianceSummary = async (query = {}) => {
   let under = 0
   let on = 0
   let noBudget = 0
+  let noActuals = 0
   let totalPlannedBudget = 0
   let totalActualExpense = 0
   for (const b of budgets) {
@@ -816,6 +855,7 @@ exports.getVarianceSummary = async (query = {}) => {
     else if (st === 'Under Budget') under += 1
     else if (st === 'On Budget') on += 1
     else if (st === 'No Budget Set') noBudget += 1
+    else if (st === 'No Actuals Yet') noActuals += 1
   }
   return {
     netVariance: round2(net),
@@ -823,6 +863,7 @@ exports.getVarianceSummary = async (query = {}) => {
     underBudget: under,
     onBudget: on,
     noBudget,
+    noActuals,
     projectCount: budgets.length,
     totalPlannedBudget: round2(totalPlannedBudget),
     totalActualExpense: round2(totalActualExpense),

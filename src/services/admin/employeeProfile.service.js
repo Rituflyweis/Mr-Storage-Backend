@@ -25,6 +25,7 @@ const {
   ROLE_DISPLAY,
 } = require('../../utils/employeeProfile.util')
 const { startOfYear, endOfDay } = require('date-fns')
+const { attachRoleDisplay } = require('../../utils/customRole.util')
 
 const parsePagination = (query = {}) => {
   const page = Math.max(parseInt(query.assignedPage || query.page, 10) || 1, 1)
@@ -430,14 +431,27 @@ const buildPerformance = async (employee, query) => {
 
 const buildEmployeeProfile = async (employee, query = {}) => {
   const workCount = await resolveWorkCount(employee)
-  const [assignedWork, performance] = await Promise.all([
+  const [assignedWork, performance, roleDisplayRows] = await Promise.all([
     buildAssignedWork(employee, query),
     buildPerformance(employee, query),
+    attachRoleDisplay([{ role: employee.role, roleRef: employee.roleRef }]),
   ])
+  const customRoleInfo = roleDisplayRows[0]
+  const header = buildHeader(employee, workCount)
+  const personalInfo = buildPersonalInfo(employee)
+  if (customRoleInfo.customRole) {
+    // Show the custom job role (e.g. "Eric Sales") wherever the profile shows a role.
+    header.roleLabel = customRoleInfo.roleName
+    header.roleDisplay = customRoleInfo.roleName
+    header.customRole = customRoleInfo.customRole
+    personalInfo.roleDisplay = customRoleInfo.roleName
+    personalInfo.customRole = customRoleInfo.customRole
+  }
+  personalInfo.roleValue = customRoleInfo.roleValue
 
   return {
-    header: buildHeader(employee, workCount),
-    personalInfo: buildPersonalInfo(employee),
+    header,
+    personalInfo,
     assignedWork,
     performance,
     employee: {
@@ -446,6 +460,9 @@ const buildEmployeeProfile = async (employee, query = {}) => {
       email: employee.email,
       phone: employee.phone || '',
       role: employee.role,
+      roleRef: customRoleInfo.roleRef,
+      roleName: customRoleInfo.roleName,
+      roleValue: customRoleInfo.roleValue,
       department: employee.department || '',
       isActive: employee.isActive === true,
       avatar: employee.avatar || '',

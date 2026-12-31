@@ -10,6 +10,7 @@ const customerDocCtrl = require('../../controllers/common/customerDocument.contr
 
 // ── Static routes BEFORE /:customerId ─────────────────────────────────────────
 router.get('/stats', ctrl.getCustomerStats)
+router.get('/lookup', ctrl.lookupCustomers)
 router.get('/', ctrl.getCustomers)
 
 router.post('/basic',

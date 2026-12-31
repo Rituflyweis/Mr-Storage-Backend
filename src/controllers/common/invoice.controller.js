@@ -1,7 +1,9 @@
+const mongoose = require("mongoose");
 const Invoice = require("../../models/Invoice");
 const Lead = require("../../models/Lead");
 const Customer = require("../../models/Customer");
 const Quotation = require("../../models/Quotation");
+const { normalizeInvoiceBrand, getInvoiceCompany } = require("../../config/invoiceCompany");
 const EstimateQuote = require("../../models/EstimateQuote");
 const PaymentSchedule = require("../../models/PaymentSchedule");
 const mailer = require("../../services/email/mailer");
@@ -144,7 +146,7 @@ const pickPaymentProofReviewNotes = (body = {}) =>
 const assertPaymentProofReviewerAccess = async (invoice, req, res) => {
   if (req.user.role === "sales") {
     const lead = await Lead.findById(invoice.leadId);
-    if (lead && String(lead.assignedSales) !== String(req.user._id)) {
+    if (!lead || String(lead.assignedSales) !== String(req.user._id)) {
       forbidden(res, "Access denied");
       return false;
     }
@@ -172,6 +174,10 @@ const {
   generateInvoiceListExcel,
   generateInvoiceListPdf,
 } = require("../../utils/exportInvoices");
+const {
+  resolveChargedInvoiceTax,
+  computeChargedInvoiceTotals,
+} = require("../../utils/invoiceTotals.util");
 const INVOICE_USER_FIELDS = "name email role";
 
 const loadPaymentScheduleForInvoice = async (invoice) => {
@@ -192,6 +198,7 @@ const {
   resolveInvoiceBillingForResponse,
   getDefaultBillingAddress,
   getDefaultBankDetails,
+  isDefaultBillingAddressFor,
 } = require("../../utils/invoiceBilling.util");
 
 const INVOICE_BODY_FIELDS = [
@@ -351,15 +358,13 @@ const getUnifiedInvoiceStatus = (invoice) => {
 };
 
 /** Charged tax for invoice UI: prefer invoice.tax, else sum of line taxAmount. */
-const resolveChargedInvoiceTax = (invoice = {}) => {
-  const header = toFiniteNumber(invoice.tax, 0);
-  if (header > 0) return Math.round(header * 100) / 100;
-  const lines = Array.isArray(invoice.lineItems) ? invoice.lineItems : [];
-  const lineSum = lines.reduce(
-    (s, li) => s + toFiniteNumber(li.taxAmount, 0),
-    0,
-  );
-  return Math.round(lineSum * 100) / 100;
+
+// Write the charged tax/total onto a mongoose invoice doc before it is sent or paid.
+const persistChargedInvoiceTotals = (doc) => {
+  if (!doc || doc.status === "paid") return;
+  const { tax, totalAmount } = computeChargedInvoiceTotals(doc);
+  if (toFiniteNumber(doc.tax, 0) !== tax) doc.tax = tax;
+  if (toFiniteNumber(doc.totalAmount, 0) !== toFiniteNumber(totalAmount, 0)) doc.totalAmount = totalAmount;
 };
 
 const decorateInvoiceForResponse = (invoiceLike) => {
@@ -380,12 +385,15 @@ const decorateInvoiceForResponse = (invoiceLike) => {
     invoice.approval.history = [...(invoice.approval.history || [])].reverse();
   }
   const billing = resolveInvoiceBillingForResponse(invoice);
+  invoice.companyBrand = normalizeInvoiceBrand(invoice.companyBrand) || "SBD";
+  invoice.company = companyForResponse(invoice);
   invoice.billingAddress = billing.billingAddress;
   invoice.bankDetails = billing.bankDetails;
   invoice.recipientAddress = billing.recipientAddress;
 
-  // Align Tax column + Subtotal Tax row (Admin was binding line taxAmount vs avalara.totalTax).
+  // Align Tax column + Subtotal Tax row, and make the total include that tax (INV-0056).
   const chargedTax = resolveChargedInvoiceTax(invoice);
+  invoice.totalAmount = computeChargedInvoiceTotals(invoice).totalAmount;
   invoice.tax = chargedTax;
   const ava = invoice.avalara && typeof invoice.avalara === "object" ? { ...invoice.avalara } : null;
   if (ava) {
@@ -473,9 +481,12 @@ const applyInvoiceBodyFields = (target, body) => {
   applyInvoiceBillingFields(target, body);
 };
 
-exports.getInvoiceBillingDefaults = asyncHandler(async (_req, res) =>
+exports.getInvoiceBillingDefaults = asyncHandler(async (req, res) =>
   success(res, {
-    billingAddress: getDefaultBillingAddress(),
+    companyBrand: normalizeInvoiceBrand(req.query.companyBrand) || "SBD",
+    company: companyForResponse({ companyBrand: normalizeInvoiceBrand(req.query.companyBrand) || "SBD" }),
+    companies: ["SBD", "SM"].map((b) => companyForResponse({ companyBrand: b })),
+    billingAddress: getDefaultBillingAddress(normalizeInvoiceBrand(req.query.companyBrand) || "SBD"),
     bankDetails: getDefaultBankDetails(),
     recipientAddress: {
       companyName: "",
@@ -683,6 +694,38 @@ const applyPaymentScheduleStageLink = async (
   return {};
 };
 
+// ── Issuing company (SBD / SM) ────────────────────────────────────────────────
+// Invoice brand when none is sent: the linked quotation's brand, else the lead's latest
+// quotation, else SBD (unchanged default).
+const resolveInvoiceBrandForLead = async (leadId, quotationId) => {
+  let q = null;
+  if (quotationId && mongoose.Types.ObjectId.isValid(String(quotationId))) {
+    q = await Quotation.findOne({ _id: quotationId, leadId }).select("companyBrand").lean();
+  }
+  if (!q?.companyBrand) {
+    q = await Quotation.findOne({ leadId, companyBrand: { $in: ["SM", "SBD"] } })
+      .sort({ createdAt: -1 })
+      .select("companyBrand")
+      .lean();
+  }
+  return q?.companyBrand || "SBD";
+};
+
+// Switch brand; the "From" address follows only if it was still the old brand's default.
+const applyInvoiceBrand = (invoice, brand) => {
+  const previous = invoice.companyBrand || "SBD";
+  invoice.companyBrand = brand;
+  if (previous !== brand && isDefaultBillingAddressFor(invoice.billingAddress, previous)) {
+    invoice.billingAddress = getDefaultBillingAddress(brand);
+  }
+  return previous;
+};
+
+const companyForResponse = (invoice) => {
+  const c = getInvoiceCompany(invoice.companyBrand);
+  return { key: c.key, name: c.name, addressLines: c.addressLines, email: c.email, website: c.website, logoUrl: c.logoUrl };
+};
+
 exports.createInvoice = asyncHandler(async (req, res) => {
   const leadId = req.params.leadId;
   if (!leadId) return badRequest(res, "leadId is required in the URL path");
@@ -716,6 +759,13 @@ exports.createInvoice = asyncHandler(async (req, res) => {
   }
 
   const invoiceData = { invoiceType: "customer" };
+  if (req.body.companyBrand !== undefined && req.body.companyBrand !== null && req.body.companyBrand !== "") {
+    const brand = normalizeInvoiceBrand(req.body.companyBrand);
+    if (!brand) return badRequest(res, "companyBrand must be SBD (Steel Building Depot) or SM (Storage Materials)");
+    invoiceData.companyBrand = brand;
+  } else {
+    invoiceData.companyBrand = await resolveInvoiceBrandForLead(leadId, req.body.quotationId);
+  }
   applyInvoiceBodyFields(invoiceData, req.body);
   ensureInvoiceBillingDefaultsOnCreate(invoiceData, { invoiceType: "customer" });
 
@@ -947,6 +997,20 @@ exports.updateInvoice = asyncHandler(async (req, res) => {
   const { error, code } = await checkLeadAccess(invoice.leadId, req.user);
   if (error) return code === 404 ? notFound(res, error) : forbidden(res, error);
 
+  // Company toggle: letterhead only (amounts unchanged), so no re-approval. Paid invoices keep
+  // the company they were paid under.
+  if (req.body.companyBrand !== undefined && req.body.companyBrand !== null) {
+    const brand = normalizeInvoiceBrand(req.body.companyBrand);
+    if (!brand) return badRequest(res, "companyBrand must be SBD (Steel Building Depot) or SM (Storage Materials)");
+    if (brand !== (invoice.companyBrand || "SBD")) {
+      if (invoice.status === "paid") {
+        return badRequest(res, "Paid invoices can't change company");
+      }
+      applyInvoiceBrand(invoice, brand);
+      // A billingAddress sent in the same request still wins below.
+    }
+  }
+
   const hasPaymentStageUpdate = req.body.paymentScheduleStageId !== undefined;
   const hasBillingUpdates =
     req.body.billingAddress !== undefined ||
@@ -959,7 +1023,7 @@ exports.updateInvoice = asyncHandler(async (req, res) => {
   let replacedPendingApproval = false;
   ensureApprovalState(invoice);
 
-  if (hasBillingUpdates && !hasLineOrAmountUpdates) {
+  if ((hasBillingUpdates || invoice.isModified("companyBrand")) && !hasLineOrAmountUpdates) {
     applyInvoiceBillingFields(invoice, req.body);
     await invoice.save();
     return success(res, { invoice: decorateInvoiceForResponse(invoice) });
@@ -1519,11 +1583,12 @@ exports.markAsPaid = asyncHandler(async (req, res) => {
   // Check access for sales role
   if (req.user.role === "sales") {
     const lead = await Lead.findById(invoice.leadId);
-    if (lead && String(lead.assignedSales) !== String(req.user._id)) {
+    if (!lead || String(lead.assignedSales) !== String(req.user._id)) {
       return forbidden(res, "Access denied");
     }
   }
 
+  persistChargedInvoiceTotals(invoice);
   invoice.status = "paid";
   invoice.paidAt = new Date();
   invoice.paidBy = req.user._id;
@@ -1623,6 +1688,7 @@ exports.verifyPaymentProof = asyncHandler(async (req, res) => {
   invoice.paymentProof.reviewedAt = new Date();
   invoice.paymentProof.reviewNotes = pickPaymentProofReviewNotes(req.body);
 
+  persistChargedInvoiceTotals(invoice);
   invoice.status = "paid";
   invoice.paidAt = new Date();
   invoice.paidBy = req.user._id;
@@ -1749,7 +1815,7 @@ exports.getInvoiceStats = asyncHandler(async (req, res) => {
   }
 
   const invoices = await Invoice.find(filter)
-    .select("status totalAmount dueDate date daysToPay")
+    .select("status totalAmount dueDate date daysToPay subtotal markupTotal discount tax lineItems.taxAmount")
     .lean();
 
   const now = new Date();
@@ -1759,7 +1825,7 @@ exports.getInvoiceStats = asyncHandler(async (req, res) => {
   let overdue = 0;
 
   for (const inv of invoices) {
-    const amt = inv.totalAmount || 0;
+    const amt = toFiniteNumber(computeChargedInvoiceTotals(inv).totalAmount, 0);
     totalAmount += amt;
     if (inv.status === "paid") {
       totalPaid += amt;
@@ -1879,7 +1945,7 @@ exports.listInvoices = asyncHandler(async (req, res) => {
     invoiceNumber: inv.invoiceNumber,
     projectName: projectNameByLead[String(inv.leadId)] || "",
     dueDate: inv.dueDate,
-    amount: inv.totalAmount,
+    amount: computeChargedInvoiceTotals(inv).totalAmount,
     status: inv.status,
     approvalStatus: inv.approval?.status || "not_submitted",
     workflowStatus: getWorkflowStatus(inv),
@@ -1983,6 +2049,7 @@ exports.exportInvoices = asyncHandler(async (req, res) => {
 
   const rows = invoices.map((inv) => ({
     ...inv,
+    ...computeChargedInvoiceTotals(inv),
     projectName: projectNameByLead[String(inv.leadId)] || "—",
   }));
 

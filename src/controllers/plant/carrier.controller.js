@@ -1,3 +1,4 @@
+const { escapeRegex } = require('../../utils/customerLookup.util')
 const FreightCarrier = require('../../models/FreightCarrier')
 const FreightBid = require('../../models/FreightBid')
 const generateCarrierCode = require('../../utils/generateCarrierCode')
@@ -126,7 +127,7 @@ const buildCarrierListFilter = async (query) => {
   }
 
   if (query.search?.trim()) {
-    const regex = new RegExp(query.search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(query.search.trim()), 'i')
     filter.$or = [
       { carrierName: regex },
       { contactName: regex },

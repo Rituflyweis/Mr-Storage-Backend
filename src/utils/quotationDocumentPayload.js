@@ -1,4 +1,5 @@
 const { resolveCompanyKey } = require("../services/quoting/companyInfo");
+const { parseBuildingSize, formatBuildingSizeLabel } = require("./buildingSize.util");
 
 const resolveBrandKey = (value) => resolveCompanyKey(value);
 
@@ -133,6 +134,7 @@ const mapQuotationToDocumentPayload = (quotation = {}, customer = {}, estimate =
     };
     if (customer.email) payload.customerEmail = customer.email;
     // Brand must flow to email/PDF (preview uses estimateToDocumentPayload; send uses this path).
+    // The quotation's own brand wins: it can be switched after the estimate was converted.
     const brand =
       resolveBrandKey(quotation.companyBrand) ||
       resolveBrandKey(estimate.companyBrand) ||
@@ -145,17 +147,32 @@ const mapQuotationToDocumentPayload = (quotation = {}, customer = {}, estimate =
     return payload;
   }
 
-  const sf = toNumber(quotation.totalArea || quotation.sqft, 0);
+  // `sqft` holds free text for custom quotes ("30x150x10"), so parse it instead of Number()-ing it.
+  const parsedSize = parseBuildingSize(quotation.sqft);
+  const dimsArea =
+    toNumber(quotation.width, 0) > 0 && toNumber(quotation.length, 0) > 0
+      ? toNumber(quotation.width, 0) * toNumber(quotation.length, 0)
+      : 0;
+  const sf = toNumber(quotation.totalArea, 0) || parsedSize.area || dimsArea || 0;
+  const sizeLabel = parsedSize.buildings.length ? formatBuildingSizeLabel(parsedSize) : "";
   const materialSell = toNumber(quotation.materialCost, 0) + toNumber(quotation.freightCost, 0);
   const finalPrice = toNumber(quotation.finalPrice || quotation.basePrice, 0);
   const installSell = Math.max(0, finalPrice - materialSell);
 
+  const quotationBrand = resolveBrandKey(quotation.companyBrand);
   return {
+    // Without this every quotation that wasn't built from an estimate printed as SBD.
+    ...(quotationBrand ? { companyBrand: quotationBrand, company: quotationBrand } : {}),
     jobType: quotation.buildingType || "PEMB",
     leadCompanyName: quotation.companyName || customer.firstName || "Customer",
     customerEmail: customer.email || "",
     cityStateZip: quotation.location || "",
-    buildingSize: sf > 0 ? `${Number(sf).toLocaleString()} SF` : "",
+    buildingSize:
+      sf > 0
+        ? sizeLabel
+          ? `${sizeLabel} · ${Number(sf).toLocaleString()} SF`
+          : `${Number(sf).toLocaleString()} SF`
+        : String(quotation.sqft || "").trim(),
     squareFootage: sf,
     quoteDate: quotation.proposalDate || quotation.createdAt || new Date(),
     additionalInfo: draftNotes,
@@ -169,8 +186,10 @@ const mapQuotationToDocumentPayload = (quotation = {}, customer = {}, estimate =
         matSell: materialSell,
         instSell: installSell,
         totSell: finalPrice,
-        totWt: 0,
-        trucks: 0,
+        sfPrice: sf > 0 ? Number((finalPrice / sf).toFixed(2)) : null,
+        // Quotations without a BOM have no weight; null → document shows "—", not "0 lbs".
+        totWt: null,
+        trucks: null,
       },
       concrete: { include: false, appliedSell: 0 },
       insulation: { include: false, appliedSell: 0 },

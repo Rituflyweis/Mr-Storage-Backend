@@ -66,7 +66,7 @@ const processQuotationEmailJob = async (job) => {
     sourceEstimate
   )
 
-  if (!sourceEstimate && quotation.sourceCustomQuoteId) {
+  if (!sourceEstimate && !quotation.companyBrand && quotation.sourceCustomQuoteId) {
     const cq = await CustomQuote.findById(quotation.sourceCustomQuoteId).lean()
     if (cq?.company) {
       pdfPayload.companyBrand = cq.company

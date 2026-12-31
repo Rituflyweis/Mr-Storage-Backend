@@ -1,3 +1,4 @@
+const { escapeRegex } = require('../utils/customerLookup.util')
 const User = require('../models/User')
 const UserPageActivity = require('../models/UserPageActivity')
 const { USER_ROLES } = require('../config/constants')
@@ -71,7 +72,7 @@ const getUsersPageActivity = async (query = {}) => {
   if (role) filter.role = role
   if (isActive !== undefined) filter.isActive = isActive === 'true'
   if (search && search.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     filter.$or = [{ name: regex }, { email: regex }]
   }
 

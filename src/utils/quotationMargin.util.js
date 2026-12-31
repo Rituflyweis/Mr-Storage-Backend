@@ -1,3 +1,4 @@
+const { escapeRegex } = require('./customerLookup.util')
 const mongoose = require('mongoose')
 const Quotation = require('../models/Quotation')
 const EstimateQuote = require('../models/EstimateQuote')
@@ -118,7 +119,7 @@ const buildLeadFilter = async (query = {}) => {
     parts.push({ _id: new mongoose.Types.ObjectId(query.projectId || query.leadId) })
   }
   if (query.search?.trim()) {
-    const regex = new RegExp(query.search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(query.search.trim()), 'i')
     parts.push({ $or: [{ projectName: regex }, { jobId: regex }] })
   }
   return parts.length === 1 ? parts[0] : { $and: parts }

@@ -1,3 +1,5 @@
+const { escapeRegex } = require('../utils/customerLookup.util')
+const mongoose = require('mongoose')
 const ExcelJS = require('exceljs')
 const Invoice = require('../models/Invoice')
 const Lead = require('../models/Lead')
@@ -189,7 +191,7 @@ exports.getFilters = async () => {
     verificationStatuses: ['Verified', 'Pending'],
     paymentStatuses: ['Completed', 'Pending'],
     miscCategories: ['Maintenance', 'Software', 'Security', 'Professional', 'Utilities', 'Other'],
-    quotationProfitStatuses: ['Profitable', 'Low Margin', 'Loss'],
+    quotationProfitStatuses: ['Profitable', 'Low Margin', 'Loss', 'No actuals yet'],
   }
 }
 
@@ -526,6 +528,8 @@ exports.createMiscellaneousInvoice = async (body, userId) => {
   return { record: formatMiscRow(detail) }
 }
 
+const NO_ACTUALS_STATUS = 'No actuals yet'
+
 const resolveQuotationProfitStatus = (profit, margin) => {
   if (profit < 0) return 'Loss'
   if (margin < LOW_MARGIN_PCT) return 'Low Margin'
@@ -538,20 +542,92 @@ const formatQuotationId = (q) => {
   return `QT-${tail}`
 }
 
-const buildQuotationRow = async (q, dateFilterOnExpenses = {}) => {
+/**
+ * Money actually received for a quotation: paid customer invoices linked to it, plus paid
+ * customer invoices on the same project that aren't linked to any quotation (older invoices).
+ * Previously "Actual Revenue" was just the quoted price, so with no costs recorded every
+ * quotation showed its full price as "Actual Profit" and was marked Profitable.
+ */
+/**
+ * A project (lead) can have several quotations. Money that isn't tied to one quotation —
+ * paid customer invoices with no quotationId, and project expenses — belongs to the
+ * project once, so it is credited only to the project's PRIMARY quotation:
+ * accepted → sent → newest. Other quotations get only their own linked invoices and 0 cost.
+ * (Before, every quotation on the project got the full unlinked revenue and full cost,
+ * and the summary added them up again.)
+ */
+const STATUS_RANK = { accepted: 3, sent: 2 }
+const primaryQuotationIdForLead = async (leadId) => {
+  const qs = await Quotation.find({ leadId }).select('_id status createdAt').lean()
+  if (!qs.length) return null
+  qs.sort(
+    (a, b) =>
+      (STATUS_RANK[b.status] || 0) - (STATUS_RANK[a.status] || 0) ||
+      new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+  )
+  return String(qs[0]._id)
+}
+
+const actualRevenueForQuotation = async (q, isPrimary) => {
+  const leadId = q.leadId?._id || q.leadId
+  if (!leadId) return 0
+  const linkMatch = isPrimary
+    ? [{ quotationId: q._id }, { quotationId: null }, { quotationId: { $exists: false } }]
+    : [{ quotationId: q._id }]
+  const rows = await Invoice.aggregate([
+    {
+      $match: {
+        leadId: new mongoose.Types.ObjectId(String(leadId)),
+        invoiceType: { $in: ['customer', null] },
+        status: 'paid',
+        $or: linkMatch,
+      },
+    },
+    { $group: { _id: null, total: { $sum: '$totalAmount' } } },
+  ])
+  return Number(rows[0]?.total || 0)
+}
+
+/** Shared by the list, detail and summary so the cards always equal the sum of the rows. */
+const computeQuotationFigures = async (q, dateFilterOnExpenses = {}, primaryCache = new Map()) => {
   const pa = q.profitAnalysis || {}
-  const revenue = pa.revenueOverride != null ? Number(pa.revenueOverride) : Number(q.finalPrice || q.basePrice || 0)
+  const leadKey = String(q.leadId?._id || q.leadId || '')
+  if (!primaryCache.has(leadKey)) primaryCache.set(leadKey, await primaryQuotationIdForLead(q.leadId?._id || q.leadId))
+  const isPrimary = primaryCache.get(leadKey) === String(q._id)
+
+  const quotedRevenue = Number(q.finalPrice || q.basePrice || 0)
+  const actualRevenue =
+    pa.revenueOverride != null ? Number(pa.revenueOverride) : await actualRevenueForQuotation(q, isPrimary)
   let actualCost = pa.actualCostOverride != null ? Number(pa.actualCostOverride) : null
   if (actualCost == null) {
-    const agg = await aggregateProjectExpensesForLead(q.leadId?._id || q.leadId, dateFilterOnExpenses)
-    actualCost = agg.totalExpense
+    if (isPrimary) {
+      const agg = await aggregateProjectExpensesForLead(q.leadId?._id || q.leadId, dateFilterOnExpenses)
+      actualCost = Number(agg.totalExpense || 0)
+    } else {
+      actualCost = 0
+    }
   }
-  const profit = round2(revenue - actualCost)
-  const margin = marginPct(profit, revenue)
-  const status =
-    pa.statusOverride && pa.statusOverride !== ''
-      ? pa.statusOverride
-      : resolveQuotationProfitStatus(profit, margin)
+  const actualProfit = round2(actualRevenue - actualCost)
+  const margin = actualRevenue > 0 ? marginPct(actualProfit, actualRevenue) : 0
+  let status
+  if (pa.statusOverride && pa.statusOverride !== '') status = pa.statusOverride
+  else if (actualRevenue === 0 && actualCost === 0) status = NO_ACTUALS_STATUS
+  else status = resolveQuotationProfitStatus(actualProfit, margin)
+  return {
+    quotedRevenue: round2(quotedRevenue),
+    actualRevenue: round2(actualRevenue),
+    actualCost: round2(actualCost),
+    actualProfit,
+    marginPct: margin,
+    status,
+    isPrimaryForProject: isPrimary,
+  }
+}
+
+const buildQuotationRow = async (q, dateFilterOnExpenses = {}, primaryCache = new Map()) => {
+  const pa = q.profitAnalysis || {}
+  const f = await computeQuotationFigures(q, dateFilterOnExpenses, primaryCache)
+  const profit = f.actualProfit
 
   const cust = q.customerId
   const customerName = cust
@@ -566,13 +642,20 @@ const buildQuotationRow = async (q, dateFilterOnExpenses = {}) => {
     project: q.leadId?.projectName || '—',
     projectName: q.leadId?.projectName || '—',
     leadId: q.leadId?._id || q.leadId,
-    revenue: round2(revenue),
-    actualCost: round2(actualCost),
+    // Field names the Accounts page reads.
+    quotedRevenue: f.quotedRevenue,
+    actualRevenue: f.actualRevenue,
+    actualCost: f.actualCost,
+    actualProfit: profit,
+    // Older names kept for existing consumers (export, integrations).
+    revenue: f.actualRevenue,
     profitLoss: profit,
     profitLossLabel: profit >= 0 ? `+$${Math.abs(profit).toLocaleString('en-US')}` : `-$${Math.abs(profit).toLocaleString('en-US')}`,
-    marginPct: margin,
-    status,
-    statusCode: status === 'Profitable' ? 'P' : status === 'Low Margin' ? 'L' : 'L',
+    marginPct: f.marginPct,
+    status: f.status,
+    // false → project-level invoices/expenses are counted on another quotation of this project.
+    isPrimaryForProject: f.isPrimaryForProject,
+    statusCode: f.status === 'Profitable' ? 'P' : f.status === 'Low Margin' ? 'L' : f.status === NO_ACTUALS_STATUS ? 'N' : 'L',
     documentUrl: pa.documentUrl || '',
     proposalDate: q.proposalDate,
   }
@@ -589,18 +672,13 @@ exports.getQuotationProfitSummary = async (query = {}) => {
   let actualRevenue = 0
   let actualProfit = 0
 
+  const primaryCache = new Map()
   for (const q of quotations) {
-    const pa = q.profitAnalysis || {}
-    const revenue = pa.revenueOverride != null ? Number(pa.revenueOverride) : Number(q.finalPrice || q.basePrice || 0)
-    quotedRevenue += revenue
-    actualRevenue += revenue
-    let cost = pa.actualCostOverride != null ? Number(pa.actualCostOverride) : null
-    if (cost == null) {
-      const agg = await aggregateProjectExpensesForLead(q.leadId, {})
-      cost = agg.totalExpense
-    }
-    actualCostSum += cost
-    actualProfit += revenue - cost
+    const f = await computeQuotationFigures(q, {}, primaryCache)
+    quotedRevenue += f.quotedRevenue
+    actualRevenue += f.actualRevenue
+    actualCostSum += f.actualCost
+    actualProfit += f.actualProfit
   }
 
   return {
@@ -620,7 +698,7 @@ exports.listQuotationProfitRecords = async (query = {}) => {
 
   if (query.projectId || query.leadId) filter.leadId = query.projectId || query.leadId
   if (query.search?.trim()) {
-    const regex = new RegExp(query.search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(query.search.trim()), 'i')
     const customerIds = await Customer.find({
       $or: [{ firstName: regex }, { lastName: regex }, { companyName: regex }],
     }).distinct('_id')
@@ -648,7 +726,9 @@ exports.listQuotationProfitRecords = async (query = {}) => {
   ])
 
   const expenseDateFilter = buildDateFilter(query, 'date')
-  let records = await Promise.all(quotations.map((q) => buildQuotationRow(q, expenseDateFilter)))
+  const primaryCache = new Map()
+  let records = []
+  for (const q of quotations) records.push(await buildQuotationRow(q, expenseDateFilter, primaryCache))
 
   if (query.status && query.status !== 'All') {
     const want = String(query.status)
@@ -656,12 +736,16 @@ exports.listQuotationProfitRecords = async (query = {}) => {
     total = records.length
   }
 
-  if (['profitLoss', 'margin', 'actualCost', 'revenue'].includes(sortBy)) {
+  if (['profitLoss', 'margin', 'actualCost', 'revenue', 'quotedRevenue', 'actualRevenue', 'actualProfit'].includes(sortBy)) {
     const dir = query.sortOrder === 'asc' ? 1 : -1
     records.sort((a, b) => {
       const key =
-        sortBy === 'profitLoss'
+        sortBy === 'profitLoss' || sortBy === 'actualProfit'
           ? 'profitLoss'
+          : sortBy === 'quotedRevenue'
+            ? 'quotedRevenue'
+            : sortBy === 'actualRevenue'
+              ? 'actualRevenue'
           : sortBy === 'margin'
             ? 'marginPct'
             : sortBy === 'actualCost'
@@ -789,7 +873,8 @@ exports.exportQuotationProfitRecords = async (query) => {
       { header: 'Quotation ID', key: 'quotationNumber' },
       { header: 'Customer', key: 'customerName' },
       { header: 'Project', key: 'projectName' },
-      { header: 'Revenue', key: 'revenue' },
+      { header: 'Quoted Revenue', key: 'quotedRevenue' },
+      { header: 'Actual Revenue', key: 'actualRevenue' },
       { header: 'Actual Cost', key: 'actualCost' },
       { header: 'Profit/Loss', key: 'profitLoss' },
       { header: 'Margin %', key: 'marginPct' },

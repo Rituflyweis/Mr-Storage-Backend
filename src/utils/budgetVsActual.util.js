@@ -167,6 +167,9 @@ const budgetVarianceStatus = (actual, budgetTotal) => {
   if (!budgetTotal || budgetTotal <= 0) {
     return actual > 0 ? 'Over Budget' : 'No Budget Set'
   }
+  // Nothing spent yet isn't "Under Budget" (that showed -100% / "Under Budget" on every
+  // project with no recorded costs).
+  if (!(Number(actual) > 0)) return 'No Actuals Yet'
   if (actual > budgetTotal) return 'Over Budget'
   if (actual < budgetTotal) return 'Under Budget'
   return 'On Budget'

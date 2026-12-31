@@ -1,3 +1,4 @@
+const { escapeRegex } = require('./customerLookup.util')
 const { buildDateFilter } = require('./dateRange')
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100
@@ -13,7 +14,7 @@ const panelBaseFilter = (costPanelType, query = {}) => {
   if (query.leadId || query.projectId) filter.leadId = query.leadId || query.projectId
   if (query.status) filter.status = query.status
   if (query.search?.trim()) {
-    const re = new RegExp(query.search.trim(), 'i')
+    const re = new RegExp(escapeRegex(query.search.trim()), 'i')
     filter.$or = [{ description: re }, { expenseId: re }, { buildingLabel: re }]
   }
   return filter

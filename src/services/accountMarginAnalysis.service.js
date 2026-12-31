@@ -1,3 +1,4 @@
+const { escapeRegex } = require('../utils/customerLookup.util')
 const mongoose = require('mongoose')
 const Invoice = require('../models/Invoice')
 const Expense = require('../models/Expense')
@@ -118,6 +119,12 @@ exports.getMarginAnalysisSummary = async (query = {}) => {
         changePct: pctChange(contributionMarginPct, prevContribution),
       },
       avgSellingPrice: { value: avgSellingPrice, changePct: pctChange(avgSellingPrice, prevAvg) },
+    },
+    dataQuality: {
+      hasCostData: current.hasCostData,
+      message: !current.hasCostData && revenue > 0
+        ? `No project expenses are recorded for this period${current.freightOnlyCost ? ` (only $${current.freightOnlyCost.toLocaleString('en-US')} of freight bids)` : ''}, so margins show close to 100% and are not reliable yet.`
+        : null,
     },
     totals: {
       revenue: round2(revenue),
@@ -258,7 +265,7 @@ exports.getProfitLossSummaryTable = async (query = {}) => {
   if (bu) leadParts.push(bu)
   if (query.projectId || query.leadId) leadParts.push({ _id: query.projectId || query.leadId })
   if (search?.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     leadParts.push({ $or: [{ projectName: regex }, { jobId: regex }] })
   }
   const leadFilter = leadParts.length === 1 ? leadParts[0] : { $and: leadParts }
@@ -286,6 +293,7 @@ exports.getProfitLossSummaryTable = async (query = {}) => {
         cogsUSD: round2(pl.cogs),
         grossProfitUSD: round2(pl.grossProfit),
         grossMarginPct: marginPct(pl.grossProfit, sales),
+        hasCostData: pl.hasCostData,
       }
     })
   )

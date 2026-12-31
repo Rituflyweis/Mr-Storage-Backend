@@ -18,6 +18,8 @@ const RoleSchema = new mongoose.Schema(
     description: { type: String, default: '', trim: true },
     color:       { type: String, default: 'blue', trim: true },
     isSystem:    { type: Boolean, default: false },
+    // Which panel an employee with this custom role logs into.
+    baseRole:    { type: String, enum: ['sales', 'construction', 'plant', 'account'], default: 'sales' },
     permissions: {
       deliveries:       { type: PermissionSchema, default: () => ({}) },
       leads:            { type: PermissionSchema, default: () => ({}) },

@@ -481,7 +481,9 @@ exports.getDeliveriesCalendar = asyncHandler(async (req, res) => {
 // customer lives on Lead, vendor lives on that lead's ConsolidatedBOM (the material supplier for
 // the project, not the freight carrier), and "internal owner" is the plant staff member the
 // project's PO order is assigned to. All four are resolved to a set of matching leadIds/bidIds first.
-const buildAllDeliveriesFilter = async (query) => {
+// `req` (optional) scopes the result to the caller's plant projects — admin scope sees all.
+// The status cards and the list both use this, so they always describe the same rows.
+const buildAllDeliveriesFilter = async (query, req = null) => {
   const { projectId, customerId, carrierId, vendorId, internalOwner, materialType, equipment, deliveryStatus, startDate, endDate, search } = query
   const dateFilter = buildDateFilter({ startDate, endDate }, 'deliveryDate')
 
@@ -526,11 +528,20 @@ const buildAllDeliveriesFilter = async (query) => {
   }
 
   if (search) {
+    const rx = String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     filter.$or = [
-      { deliveryNumber: { $regex: search, $options: 'i' } },
-      { materialType:   { $regex: search, $options: 'i' } },
-      { description:    { $regex: search, $options: 'i' } },
+      { deliveryNumber: { $regex: rx, $options: 'i' } },
+      { materialType:   { $regex: rx, $options: 'i' } },
+      { description:    { $regex: rx, $options: 'i' } },
     ]
+  }
+
+  // Plant users only see deliveries on their own plant projects (same scope as their
+  // dashboard / project list / delivery cards). Admin scope keeps seeing every delivery.
+  const { getScopedLeadIds, isAdminPlantScope } = require('../../utils/plantAccessScope')
+  if (req && !isAdminPlantScope(req)) {
+    // No date range here: the delivery date filter must not become a PO-created-date filter.
+    intersectLeadIds(await getScopedLeadIds(req, {}))
   }
 
   return filter
@@ -570,10 +581,20 @@ const enrichDeliveriesWithVendorAndOwner = async (deliveries) => {
 
 exports.getAllDeliveries = asyncHandler(async (req, res) => {
   const { page = 1, limit = 10 } = req.query
-  const filter = await buildAllDeliveriesFilter(req.query)
+  const filter = await buildAllDeliveriesFilter(req.query, req)
 
-  const statusGroups = await Delivery.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }])
+  // Status cards count the same rows as the list (same scope + filters, minus the status
+  // filter itself so every card still shows its own count). They used to aggregate the whole
+  // collection while the list was filtered, so cards and "Showing x of N" disagreed.
+  const { status: _statusFilter, ...cardFilter } = filter
+  // aggregate() does not cast like find(), so turn id strings into ObjectIds first.
+  const castedCardFilter = Delivery.find(cardFilter).cast(Delivery, cardFilter)
+  const statusGroups = await Delivery.aggregate([
+    { $match: castedCardFilter },
+    { $group: { _id: '$status', count: { $sum: 1 } } },
+  ])
   const statusMap = Object.fromEntries(statusGroups.map(s => [s._id, s.count]))
+  const cardTotal = statusGroups.reduce((sum, s) => sum + s.count, 0)
 
   const [deliveriesRaw, total] = await Promise.all([
     Delivery.find(filter)
@@ -590,9 +611,9 @@ exports.getAllDeliveries = asyncHandler(async (req, res) => {
   return success(res, {
     stats: {
       draft:     statusMap['draft'] || 0,
-      total,
+      total:     cardTotal,
       scheduled: statusMap['scheduled'] || 0,
-      confirmed: statusMap['confirmed'] || 0,
+      confirmed: (statusMap['confirmed'] || 0) + (statusMap['carrier_selected'] || 0),
       inTransit: IN_TRANSIT_ROLLUP_STATUSES.reduce((sum, s) => sum + (statusMap[s] || 0), 0),
       delivered: statusMap['delivered'] || 0,
       delayed:   statusMap['delayed'] || 0,
@@ -623,7 +644,7 @@ exports.getAllDeliveriesFilterLookups = asyncHandler(async (req, res) => {
 
 // GET /all-deliveries/export — CSV, same filters as the list endpoint.
 exports.exportAllDeliveriesCsv = asyncHandler(async (req, res) => {
-  const filter = await buildAllDeliveriesFilter(req.query)
+  const filter = await buildAllDeliveriesFilter(req.query, req)
 
   const deliveriesRaw = await Delivery.find(filter)
     .populate({ path: 'leadId', select: 'projectName jobId customerId', populate: { path: 'customerId', select: 'firstName lastName' } })
@@ -657,8 +678,8 @@ exports.exportAllDeliveriesCsv = asyncHandler(async (req, res) => {
   return res.send(lines.join('\n'))
 })
 
-const loadAllDeliveriesExportRows = async (query) => {
-  const filter = await buildAllDeliveriesFilter(query)
+const loadAllDeliveriesExportRows = async (query, req = null) => {
+  const filter = await buildAllDeliveriesFilter(query, req)
   const deliveriesRaw = await Delivery.find(filter)
     .populate({ path: 'leadId', select: 'projectName jobId customerId', populate: { path: 'customerId', select: 'firstName lastName' } })
     .populate({ path: 'selectedCarrierBidId', select: 'carrierId', populate: { path: 'carrierId', select: 'carrierName' } })
@@ -668,7 +689,7 @@ const loadAllDeliveriesExportRows = async (query) => {
 }
 
 exports.exportAllDeliveriesExcel = asyncHandler(async (req, res) => {
-  const deliveries = await loadAllDeliveriesExportRows(req.query)
+  const deliveries = await loadAllDeliveriesExportRows(req.query, req)
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('All Deliveries')
   sheet.columns = [

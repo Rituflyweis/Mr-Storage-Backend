@@ -1,3 +1,4 @@
+const { escapeRegex } = require("../../utils/customerLookup.util");
 const FollowUp = require("../../models/FollowUp");
 const AuditLog = require("../../models/AuditLog");
 const Lead = require("../../models/Lead");
@@ -519,7 +520,7 @@ exports.getPaymentFollowUps = asyncHandler(async (req, res) => {
   if (search?.trim()) {
     // Search targets project name/jobId (leadId) and invoice number — both live on populated
     // refs, not directly on PaymentFollowUp, so resolve matching ids first.
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     const [matchingLeads, matchingInvoices] = await Promise.all([
       Lead.find({ _id: { $in: ownLeadIds }, $or: [{ projectName: regex }, { jobId: regex }] }).select('_id').lean(),
       Invoice.find({ invoiceNumber: regex }).select('_id').lean(),

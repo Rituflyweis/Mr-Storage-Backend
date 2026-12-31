@@ -1,3 +1,4 @@
+const { escapeRegex } = require('../../utils/customerLookup.util')
 const FreightBid = require('../../models/FreightBid')
 const FreightCarrier = require('../../models/FreightCarrier')
 const Vendor = require('../../models/Vendor')
@@ -432,7 +433,7 @@ const buildAccountPaymentApprovalFilter = async (query) => {
   }
 
   if (search?.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     const leadIds = await Lead.find({ projectName: regex }).distinct('_id')
     filter.$or = [
       { payee: regex },

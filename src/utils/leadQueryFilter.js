@@ -1,3 +1,4 @@
+const { escapeRegex } = require('./customerLookup.util')
 const Customer = require('../models/Customer')
 const { buildDateFilter } = require('./dateRange')
 const { LEAD_TEMPERATURES, resolveLeadTemperatureFromScore } = require('../config/constants')
@@ -78,7 +79,7 @@ const buildAdminLeadFilter = async (query = {}, { skipScoreRange = false } = {})
     if (quoteValueMax) filter.quoteValue.$lte = Number(quoteValueMax)
   }
   if (search && search.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     const matchingCustomerIds = await Customer.find({
       $or: [{ firstName: regex }, { email: regex }, { customerId: regex }],
     }).distinct('_id')
@@ -104,7 +105,7 @@ const buildSalesLeadFilter = async (query = {}, salesId, { skipScoreRange = fals
   if (isQuoteReady !== undefined) filter.isQuoteReady = isQuoteReady === 'true'
   applyBusinessUnitFilter(filter, query.businessUnit)
   if (search && search.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     const matchingCustomerIds = await Customer.find({
       $or: [{ firstName: regex }, { email: regex }, { customerId: regex }],
     }).distinct('_id')

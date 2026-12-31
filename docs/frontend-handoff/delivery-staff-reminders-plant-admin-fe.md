@@ -58,6 +58,8 @@ Stored on the shared `Delivery` document. Omitted fields on create get schema de
 | `phone` | string | No | E.164 recommended, e.g. `+15551234567` |
 | `email` | string | No | Lowercased server-side |
 
+**Clearing on edit:** send `"projectManager": {}` (or `"installer": {}`). Do **not** send `null` — validation rejects it with `400`. Omitting the key leaves the saved contact unchanged.
+
 ### 2.2 `staffReminder`
 
 | Field | Type | Default | Notes |

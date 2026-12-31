@@ -195,6 +195,10 @@ const isEmbeddableInvoiceLogoUrl = (url) => {
 
 const inferInvoiceBrandPayload = (invoiceLike = {}, company = {}, brandContext = {}) => {
   const payload = { ...brandContext };
+  // The invoice's own company toggle wins over guessing from the address text.
+  if (invoiceLike?.companyBrand === "SM" || invoiceLike?.companyBrand === "SBD") {
+    payload.companyBrand = invoiceLike.companyBrand;
+  }
   const hay = [
     invoiceLike?.billingAddress?.companyName,
     company.name,
@@ -225,7 +229,7 @@ const inferInvoiceBrandPayload = (invoiceLike = {}, company = {}, brandContext =
 };
 
 const buildInvoiceLogoBlock = (invoiceLike = null, brandContext = {}) => {
-  const company = getInvoiceCompany();
+  const company = getInvoiceCompany(invoiceLike?.companyBrand);
   const brandPayload = inferInvoiceBrandPayload(invoiceLike, company, brandContext);
   // Invoice email + PDF HTML: never hotlink logos (Render uploads, INVOICE_LOGO_URL, FE URLs often 404 in Gmail).
   // Use the same CSS wordmark as quote documents (STEEL BUILDING | DEPOT / STORAGE | MATERIALS).
@@ -246,9 +250,9 @@ const resolveInvoiceBrandFromQuotation = async (invoiceLike = {}) => {
     const Quotation = require("../../models/Quotation");
     const EstimateQuote = require("../../models/EstimateQuote");
     const q = await Quotation.findById(invoiceLike.quotationId)
-      .select("sourceEstimateId")
+      .select("sourceEstimateId companyBrand")
       .lean();
-    if (!q?.sourceEstimateId) return {};
+    if (!q?.sourceEstimateId) return q?.companyBrand ? { companyBrand: q.companyBrand } : {};
     const est = await EstimateQuote.findById(q.sourceEstimateId)
       .select("companyBrand companyLogoUrl")
       .lean();
@@ -266,7 +270,7 @@ const buildInvoiceCompanyTemplateFields = (
   invoiceLike = null,
   brandContext = {},
 ) => {
-  const company = getInvoiceCompany();
+  const company = getInvoiceCompany(invoiceLike?.companyBrand);
   const billingLines =
     invoiceLike?.billingAddress && formatAddressLines(invoiceLike.billingAddress).length
       ? formatAddressLines(invoiceLike.billingAddress)

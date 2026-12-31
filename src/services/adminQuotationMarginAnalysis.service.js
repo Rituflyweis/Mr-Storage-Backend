@@ -2,6 +2,7 @@
  * Admin Financial → Margin Analysis (quotation / COG extraction only).
  * Not used by the account panel — see accountMarginAnalysis.service.js.
  */
+const { escapeRegex } = require('../utils/customerLookup.util')
 const mongoose = require('mongoose')
 const Lead = require('../models/Lead')
 const Quotation = require('../models/Quotation')
@@ -219,7 +220,7 @@ exports.getProfitLossSummaryTable = async (query = {}) => {
 
   const tableFilter = { _id: { $in: quotedLeadIds }, isTerminated: { $ne: true } }
   if (search?.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     tableFilter.$or = [{ projectName: regex }, { jobId: regex }]
   }
 

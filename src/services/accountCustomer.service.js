@@ -1,3 +1,4 @@
+const { escapeRegex } = require('../utils/customerLookup.util')
 const Customer = require('../models/Customer')
 const Lead = require('../models/Lead')
 const Invoice = require('../models/Invoice')
@@ -30,20 +31,8 @@ const {
   applyCustomerSourceScope,
 } = require('../utils/customerImportScope')
 
-const buildCustomerSearchFilter = (search) => {
-  if (!search?.trim()) return null
-  const regex = new RegExp(search.trim(), 'i')
-  return {
-    $or: [
-      { firstName: regex },
-      { lastName: regex },
-      { email: regex },
-      { customerId: regex },
-      { 'phone.number': regex },
-      { company: regex },
-    ],
-  }
-}
+const { buildCustomerTextSearch } = require('../utils/customerLookup.util')
+const buildCustomerSearchFilter = (search) => buildCustomerTextSearch(search)
 
 const mapProjectStatusLabel = (lifecycleStatus) => {
   if (['delivered', 'payment_done'].includes(lifecycleStatus)) return 'Completed'
@@ -71,13 +60,21 @@ const mapInvoiceListRow = (inv, now = new Date()) => {
 exports.resolveCustomer = resolveCustomer
 
 exports.computeCustomerStats = async (query = {}) => {
-  const dateFilter = buildPeriodDateFilter(query, 'createdAt')
-  const baseFilter = applyCustomerSourceScope({ ...dateFilter }, query)
+  // Total / Active use the same scope as the customer list on this page, so the card and
+  // "Showing x of N" always agree. `period` only drives the "New customers" card; an explicit
+  // startDate/endDate range still narrows everything (list does the same).
+  const explicitRange = Boolean(query.startDate || query.endDate)
+  const rangeFilter = explicitRange ? buildPeriodDateFilter(query, 'createdAt') : {}
+  const baseFilter = applyCustomerSourceScope({ ...rangeFilter }, query)
+  const newPeriodFilter = explicitRange
+    ? rangeFilter
+    : buildPeriodDateFilter({ period: query.period || 'month' }, 'createdAt')
+  const newFilter = applyCustomerSourceScope({ ...newPeriodFilter }, query)
 
   const [totalCustomers, activeCustomers, newInPeriod] = await Promise.all([
     Customer.countDocuments(baseFilter),
     Customer.countDocuments({ ...baseFilter, isActive: true }),
-    Customer.countDocuments(baseFilter),
+    Customer.countDocuments(newFilter),
   ])
 
   const scopedCustomerIds = await Customer.find(baseFilter).distinct('_id')
@@ -95,6 +92,7 @@ exports.computeCustomerStats = async (query = {}) => {
     activeCustomers,
     newCustomersThisMonth: newInPeriod,
     returningCustomers,
+    scope: 'all_customers',
   }
 }
 
@@ -373,7 +371,7 @@ exports.getCustomerDetail = async (customerIdOrCode, query = {}) => {
   }
 
   if (search?.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     projects = projects.filter(
       (p) => regex.test(p.projectName) || regex.test(p.projectId || '')
     )
@@ -392,7 +390,7 @@ exports.getCustomerDetail = async (customerIdOrCode, query = {}) => {
     })
   }
   if (search?.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     invoiceRows = invoiceRows.filter((inv) => regex.test(inv.invoiceNumber || ''))
   }
 

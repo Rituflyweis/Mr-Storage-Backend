@@ -97,6 +97,8 @@ Use **Mongo `_id`** as `:deliveryId`.
 
 Phones: **E.164** (e.g. `+15551234567`). At least one of **email** or **phone** per person for that channel to send.
 
+**Clearing on edit:** send `"projectManager": {}` (or `"installer": {}`). Do **not** send `null` — validation rejects it with `400`. Omitting the key leaves the saved contact unchanged.
+
 **Contact directory:** Saving PM/installer **upserts** `DeliveryStaffContactDirectory` on the server. Use **`GET /api/construction/delivery-staff-contacts`** for typeahead (same as Plant; `role=project_manager` \| `installer`, optional `search`). Manual entry still works; optional `directoryContactId` on `projectManager` / `installer` when picking from the list.
 
 ---

@@ -8,6 +8,7 @@ const Escalation = require('../../models/Escalation')
 const Task = require('../../models/Task')
 const Delivery = require('../../models/Delivery')
 const POOrder = require('../../models/POOrder')
+const { ownershipBlockReason } = require('../../utils/employeeOwnership.util')
 const DrawingDocument = require('../../models/DrawingDocument')
 const BOMJob = require('../../models/BOMJob')
 const Building = require('../../models/Building')
@@ -43,6 +44,7 @@ const auditService = require('../../services/audit.service')
 const mailer = require('../../services/email/mailer')
 const { success, created, notFound, badRequest, forbidden } = require('../../utils/apiResponse')
 const asyncHandler = require('../../utils/asyncHandler')
+const { resolveEmployeeRole, attachRoleDisplay } = require('../../utils/customRole.util')
 const { buildDateFilter } = require('../../utils/dateRange')
 const { AUDIT_ACTIONS, CLOSED_STAGES } = require('../../config/constants')
 const { enrichLeadDocument } = require('../../utils/leadProjectId')
@@ -184,7 +186,10 @@ exports.getAllEmployees = asyncHandler(async (req, res) => {
   const dateFilter = buildDateFilter(req.query)
 
   const filter = { ...dateFilter, ...EMPLOYEE_BASE_FILTER }
-  if (role && String(role).toLowerCase() !== 'admin') filter.role = role
+  if (role && String(role).toLowerCase() !== 'admin') {
+    if (String(role).startsWith('custom:')) filter.roleRef = String(role).slice(7)
+    else filter.role = role
+  }
   if (isActive !== undefined) filter.isActive = isActive === 'true'
 
   const { search } = req.query
@@ -232,11 +237,14 @@ exports.getAllEmployees = asyncHandler(async (req, res) => {
   )
 
   const total = await User.countDocuments(filter)
-  return success(res, { employees: withCounts, total })
+  return success(res, { employees: await attachRoleDisplay(withCounts), total })
 })
 
 exports.createEmployee = asyncHandler(async (req, res) => {
-  const { name, email, phone, role, password, department, permissions, isActive } = req.body
+  const { name, email, phone, password, department, permissions, isActive } = req.body
+  const resolvedRole = await resolveEmployeeRole({ role: req.body.role, roleRef: req.body.roleRef })
+  if (resolvedRole.error) return badRequest(res, resolvedRole.error)
+  const role = resolvedRole.role
   if (String(role || '').toLowerCase() === 'admin') {
     const requester = await requireMainAdminForAdminMutation(req, res)
     if (!requester) return
@@ -254,6 +262,7 @@ exports.createEmployee = asyncHandler(async (req, res) => {
     password: hashed,
     phone,
     role,
+    roleRef: resolvedRole.roleRef || null,
   }
   if (department !== undefined) userPayload.department = department
   if (permissions !== undefined) userPayload.permissions = permissions
@@ -296,12 +305,14 @@ exports.createEmployee = asyncHandler(async (req, res) => {
     type: 'user',
     action: AUDIT_ACTIONS.USER_CREATED,
     performedBy: req.user._id,
-    metadata: { name, email, role, credentialsEmailSent, credentialsEmailWarning },
+    metadata: { name, email, role, customRole: resolvedRole.roleDoc?.name || null, credentialsEmailSent, credentialsEmailWarning },
   })
 
+  const [userOut] = await attachRoleDisplay([user.toObject()])
+  delete userOut.password
   return created(
     res,
-    { user, credentialsEmailSent, credentialsEmailWarning },
+    { user: userOut, credentialsEmailSent, credentialsEmailWarning },
     credentialsEmailSent
       ? 'Employee created successfully'
       : 'Employee created, but credentials email could not be sent'
@@ -486,7 +497,11 @@ exports.getEmployeeDetail = asyncHandler(async (req, res) => {
 
 exports.updateEmployee = asyncHandler(async (req, res) => {
   const { userId } = req.params
-  const { name, email, phone, role, isActive, department, permissions } = req.body
+  const { name, email, phone, isActive, department, permissions } = req.body
+  const roleInputGiven = req.body.role !== undefined || req.body.roleRef !== undefined
+  const resolvedRole = roleInputGiven ? await resolveEmployeeRole({ role: req.body.role, roleRef: req.body.roleRef }) : {}
+  if (resolvedRole.error) return badRequest(res, resolvedRole.error)
+  const role = resolvedRole.role
 
   const employee = await User.findOne({ _id: userId, ...EMPLOYEE_BASE_FILTER })
   if (!employee) return notFound(res, 'Employee not found')
@@ -502,6 +517,11 @@ exports.updateEmployee = asyncHandler(async (req, res) => {
       return badRequest(res, 'Main admin cannot be deactivated')
     }
   }
+
+  // Moving a sales/plant user out of their panel (or deactivating them) would orphan
+  // their leads / POs, the same way deleting them would (Gap 7).
+  const ownershipBlock = await ownershipBlockReason(employee, { role, isActive: normalizedIsActive })
+  if (ownershipBlock) return badRequest(res, `Cannot change role or deactivate — ${ownershipBlock}`)
 
   const prevRole = employee.role
   const prevActive = employee.isActive
@@ -521,6 +541,7 @@ exports.updateEmployee = asyncHandler(async (req, res) => {
   if (nextEmail !== undefined)  employee.email      = nextEmail
   if (phone !== undefined)      employee.phone      = phone
   if (role !== undefined)       employee.role       = role
+  if (roleInputGiven)           employee.roleRef    = resolvedRole.roleRef || null
   if (normalizedIsActive !== undefined) employee.isActive = normalizedIsActive
   if (department !== undefined) employee.department = department
   if (permissions !== undefined) employee.permissions = permissions
@@ -586,9 +607,11 @@ exports.updateEmployee = asyncHandler(async (req, res) => {
     },
   })
 
+  const [employeeOut] = await attachRoleDisplay([employee.toObject()])
+  delete employeeOut.password
   return success(
     res,
-    { employee, credentialsEmailSent, credentialsEmailWarning },
+    { employee: employeeOut, credentialsEmailSent, credentialsEmailWarning },
     credentialsEmailSent
       ? 'Employee updated successfully'
       : 'Employee updated, but updated credentials email could not be sent'
@@ -672,6 +695,13 @@ exports.toggleStatus = asyncHandler(async (req, res) => {
   const employee = await User.findOne({ _id: req.params.userId, ...EMPLOYEE_BASE_FILTER })
   if (!employee) return notFound(res, 'Employee not found')
 
+  // Same orphan guard as update/delete: deactivating a plant user with assigned POs
+  // hides those projects from every remaining plant dashboard.
+  if (employee.isActive) {
+    const blocked = await ownershipBlockReason(employee, { isActive: false })
+    if (blocked) return badRequest(res, `Cannot deactivate — ${blocked}`)
+  }
+
   employee.isActive = !employee.isActive
   await employee.save()
   if (!employee.isActive) kickStaffSession(employee._id)
@@ -687,10 +717,8 @@ exports.deleteEmployee = asyncHandler(async (req, res) => {
   const employee = await User.findOne({ _id: userId, ...EMPLOYEE_BASE_FILTER })
   if (!employee) return notFound(res, 'Employee not found')
 
-  const activeLeadCount = await Lead.countDocuments({ assignedSales: userId, isTerminated: { $ne: true } })
-  if (activeLeadCount > 0) {
-    return badRequest(res, `Cannot delete — this employee has ${activeLeadCount} active assigned lead(s). Reassign them first.`)
-  }
+  const blocked = await ownershipBlockReason(employee, { deleting: true })
+  if (blocked) return badRequest(res, `Cannot delete — ${blocked}`)
 
   await User.findByIdAndDelete(userId)
   kickStaffSession(userId)

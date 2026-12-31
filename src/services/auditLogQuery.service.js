@@ -1,3 +1,4 @@
+const { escapeRegex } = require('../utils/customerLookup.util')
 const AuditLog = require('../models/AuditLog')
 const User = require('../models/User')
 const Customer = require('../models/Customer')
@@ -22,7 +23,7 @@ const buildAuditLogFilter = (query = {}) => {
   }
 
   if (search?.trim()) {
-    const regex = new RegExp(search.trim(), 'i')
+    const regex = new RegExp(escapeRegex(search.trim()), 'i')
     filter.$or = [
       { action: regex },
       { path: regex },
