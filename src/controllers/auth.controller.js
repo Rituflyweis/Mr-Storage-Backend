@@ -142,6 +142,25 @@ exports.login = asyncHandler(async (req, res) => {
   })
 })
 
+// Current user + custom role permissions. The panels call this on app load and after a
+// 403, so menus follow role changes without a new login.
+exports.me = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user._id).select('_id name email role isMainAdmin roleRef isActive').lean()
+  if (!user || !user.isActive) return res.status(401).json({ success: false, message: 'Account not active' })
+  const customRole = user.role !== 'admin' && user.roleRef ? await loadCustomRole(user.roleRef) : null
+  return success(res, {
+    user: {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      isMainAdmin: user.role === 'admin' ? Boolean(user.isMainAdmin) : false,
+      customRole: customRole ? { _id: String(customRole._id), name: customRole.name } : null,
+      permissions: customRole ? customRole.permissions : null,
+    },
+  })
+})
+
 exports.refresh = asyncHandler(async (req, res) => {
   const { refreshToken } = req.body
   if (!refreshToken) return badRequest(res, 'Refresh token required')

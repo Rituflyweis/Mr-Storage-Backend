@@ -7,9 +7,10 @@ const ACTIONS = { GET: 'view', HEAD: 'view', POST: 'create', PUT: 'edit', PATCH:
 
 // First path segment after the panel prefix → permission area on the role.
 const AREA_BY_SEGMENT = {
-  leads: 'leads', followups: 'leads', meetings: 'leads', 'followup-automation': 'leads',
+  leads: 'leads', followups: 'leads', meetings: 'customers', 'followup-automation': 'leads',
   estimates: 'leads', 'custom-quotes': 'leads', 'quotes-store': 'leads', quotations: 'leads',
-  'change-orders': 'leads', 'email-send-jobs': 'leads', calendar: 'leads',
+  'change-orders': 'leads', 'email-send-jobs': 'leads', calendar: 'deliveries',
+  construction: 'leads', 'project-drawings': 'leads',
   customers: 'customers', 'customer-direct-chat': 'customers',
   'pricing-rules': 'products', products: 'products', smdt: 'products',
   invoices: 'invoices', 'invoice-management': 'invoices', 'payment-schedules': 'invoices', payables: 'invoices',
@@ -17,7 +18,7 @@ const AREA_BY_SEGMENT = {
   analytics: 'financials', tax: 'financials', payments: 'financials',
   reports: 'reports',
   deliveries: 'deliveries', 'freight-bids': 'deliveries', 'delivery-staff-contacts': 'deliveries',
-  carriers: 'deliveries', 'load-planning': 'deliveries',
+  carriers: 'deliveries', 'load-planning': 'plant',
   bom: 'plant', bundles: 'plant', 'bundle-plans': 'plant', 'packing-lists': 'plant', 'packing-list-plans': 'plant',
   'shipper-files': 'plant', 'shipper-requests': 'plant', 'material-requests': 'plant', 'mismatch-orders': 'plant',
   vendors: 'plant',

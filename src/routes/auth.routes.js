@@ -25,6 +25,8 @@ router.post('/refresh',
 
 router.post('/logout', optionalAuth, ctrl.logout)
 
+router.get('/me', verifyToken, ctrl.me)
+
 router.put('/change-password',
   verifyToken,
   [body('currentPassword').notEmpty(), body('newPassword').isLength({ min: 6 })],
