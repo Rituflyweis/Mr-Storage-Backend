@@ -8,6 +8,7 @@ const {
   parseCustomerPhoneInput,
   applyCustomerNameInput,
 } = require('../utils/profileResponse.util')
+const { escapeRegex } = require('../utils/customerLookup.util')
 const Lead = require('../models/Lead')
 const Invoice = require('../models/Invoice')
 const Delivery = require('../models/Delivery')
@@ -292,7 +293,7 @@ exports.getDashboard = asyncHandler(async (req, res) => {
   const customerId = req.customer._id
 
   const [leads, invoices] = await Promise.all([
-    Lead.find({ customerId }).select('lifecycleStatus quoteValue documents jobId projectName location buildingType assignedSales updatedAt').lean(),
+    Lead.find({ customerId, isDeleted: { $ne: true } }).select('lifecycleStatus quoteValue documents jobId projectName location buildingType assignedSales updatedAt').lean(),
     Invoice.find({ customerId }).select('status totalAmount date daysToPay leadId').lean(),
   ])
 
@@ -547,13 +548,13 @@ exports.getProjects = asyncHandler(async (req, res) => {
   const { lifecycleStatus, tab, search, page = 1, limit = 20 } = req.query
   const skip = (Number(page) - 1) * Number(limit)
 
-  const baseFilter = { customerId: req.customer._id }
+  const baseFilter = { customerId: req.customer._id, isDeleted: { $ne: true } }
   const filter = { ...baseFilter }
   if (lifecycleStatus) filter.lifecycleStatus = lifecycleStatus
   if (tab === 'proposed') filter.isRaisedToPO = { $ne: true }
   if (tab === 'confirmed') filter.isRaisedToPO = true
   if (search?.trim()) {
-    const regex = { $regex: search.trim(), $options: 'i' }
+    const regex = { $regex: escapeRegex(search.trim()), $options: 'i' }
     filter.$or = [{ projectName: regex }, { jobId: regex }]
   }
 
@@ -658,7 +659,7 @@ exports.getProject = asyncHandler(async (req, res) => {
   }))
 
   // Sibling projects (same order as the project list) for the prev/next nav button
-  const siblings = await Lead.find({ customerId: req.customer._id })
+  const siblings = await Lead.find({ customerId: req.customer._id, isDeleted: { $ne: true } })
     .select('jobId projectName')
     .sort({ createdAt: -1 })
     .lean()
@@ -777,7 +778,7 @@ exports.createProject = asyncHandler(async (req, res) => {
 exports.getDocuments = asyncHandler(async (req, res) => {
   const { type } = req.query
 
-  const leads = await Lead.find({ customerId: req.customer._id })
+  const leads = await Lead.find({ customerId: req.customer._id, isDeleted: { $ne: true } })
     .select('buildingType location lifecycleStatus projectName jobId documents')
     .lean()
 
@@ -875,7 +876,7 @@ exports.getPayments = asyncHandler(async (req, res) => {
 
   const [invoices, leads] = await Promise.all([
     Invoice.find(invoiceFilter).select('-paidBy -createdBy -__v').lean(),
-    Lead.find({ customerId }).select('buildingType location').lean(),
+    Lead.find({ customerId, isDeleted: { $ne: true } }).select('buildingType location').lean(),
   ])
 
   const leadMap = Object.fromEntries(leads.map(l => [String(l._id), l]))
@@ -985,7 +986,7 @@ exports.getPaymentInvoices = asyncHandler(async (req, res) => {
 
   const [invoices, leads] = await Promise.all([
     Invoice.find(invoiceFilter).select('-paidBy -createdBy -__v').sort({ createdAt: -1 }).lean(),
-    Lead.find({ customerId }).select('projectName jobId buildingType location lifecycleStatus quoteValue').lean(),
+    Lead.find({ customerId, isDeleted: { $ne: true } }).select('projectName jobId buildingType location lifecycleStatus quoteValue').lean(),
   ])
 
   const leadMap = Object.fromEntries(leads.map(l => [String(l._id), l]))
@@ -1124,7 +1125,7 @@ exports.getInvoiceStats = asyncHandler(async (req, res) => {
 
   const [invoices, leads] = await Promise.all([
     Invoice.find({ customerId }).select('status totalAmount dueDate date leadId').lean(),
-    Lead.find({ customerId }).select('quoteValue projectName jobId').lean(),
+    Lead.find({ customerId, isDeleted: { $ne: true } }).select('quoteValue projectName jobId').lean(),
   ])
 
   const totalProjectValue = leads.reduce((s, l) => s + (l.quoteValue || 0), 0)
@@ -1345,7 +1346,7 @@ const buildDeliveryScheduleResponse = async (leads, tab) => {
 exports.getDeliverySchedule = asyncHandler(async (req, res) => {
   const { tab = 'upcoming', leadId } = req.query
 
-  const leadFilter = { customerId: req.customer._id }
+  const leadFilter = { customerId: req.customer._id, isDeleted: { $ne: true } }
   if (leadId) leadFilter._id = leadId
   const leads = await Lead.find(leadFilter).select('_id jobId projectName').lean()
   if (!leads.length) return success(res, { deliveries: [], total: 0, tabs: { upcoming: 0, past: 0, rescheduled: 0 } })
@@ -1355,7 +1356,7 @@ exports.getDeliverySchedule = asyncHandler(async (req, res) => {
 
 // GET /deliveries/summary — per-project delivery counts, same shape as material-orders/summary & quotations/summary
 exports.getDeliveriesSummary = asyncHandler(async (req, res) => {
-  const leads = await Lead.find({ customerId: req.customer._id }).select('projectName jobId location').lean()
+  const leads = await Lead.find({ customerId: req.customer._id, isDeleted: { $ne: true } }).select('projectName jobId location').lean()
   const now = new Date()
 
   const rows = await Promise.all(leads.map(async (lead) => {
@@ -1379,7 +1380,7 @@ exports.getDeliveryScheduleOrDetail = asyncHandler(async (req, res, next) => {
 
   let lead = null
   try {
-    lead = await Lead.findOne({ _id: id, customerId: req.customer._id }).select('_id jobId projectName location').lean()
+    lead = await Lead.findOne({ _id: id, customerId: req.customer._id, isDeleted: { $ne: true } }).select('_id jobId projectName location').lean()
   } catch (_) {
     lead = null
   }
@@ -1725,7 +1726,7 @@ exports.getTaxReport = asyncHandler(async (req, res) => {
   const parsedPage = Math.max(parseInt(page, 10) || 1, 1)
   const parsedLimit = Math.min(parseInt(limit, 10) || 50, 200)
 
-  const leads = await Lead.find({ customerId }).select('_id jobId projectName buildingType location').lean()
+  const leads = await Lead.find({ customerId, isDeleted: { $ne: true } }).select('_id jobId projectName buildingType location').lean()
   if (!leads.length) return success(res, { rows: [], total: 0, page: parsedPage, limit: parsedLimit, summary: { totalContractAmount: 0, totalTaxDue: 0 } })
 
   const leadIds = leadId ? leads.filter((l) => String(l._id) === String(leadId)).map((l) => l._id) : leads.map(l => l._id)
@@ -2044,7 +2045,7 @@ exports.getProjectDrawings = asyncHandler(async (req, res) => {
 
 // GET /drawings — cross-project landing page ("Project Drawings" — lists every project with its building/drawing counts)
 exports.getAllProjectDrawings = asyncHandler(async (req, res) => {
-  const leads = await Lead.find({ customerId: req.customer._id })
+  const leads = await Lead.find({ customerId: req.customer._id, isDeleted: { $ne: true } })
     .select('projectName jobId location buildingType numberOfBuildings')
     .lean()
 
@@ -2762,7 +2763,7 @@ const orderCountsForLead = async (leadId) => {
 
 // GET /material-orders/summary — per-project order counts for the "Material Orders" project list
 exports.getMaterialOrdersSummary = asyncHandler(async (req, res) => {
-  const leads = await Lead.find({ customerId: req.customer._id }).select('projectName jobId location buildingType numberOfBuildings').lean()
+  const leads = await Lead.find({ customerId: req.customer._id, isDeleted: { $ne: true } }).select('projectName jobId location buildingType numberOfBuildings').lean()
 
   const rows = await Promise.all(leads.map(async (lead) => ({
     leadId: lead._id,
@@ -2910,7 +2911,7 @@ exports.getProjectOrderDetail = asyncHandler(async (req, res) => {
 // GET /quotations/summary — per-project quotation counts for the "Order Quotations" project list
 // GET /quotations/summary — per-project ORDER quotation counts (coil-order quotes, not the whole-building RFQ Quotation)
 exports.getQuotationsSummary = asyncHandler(async (req, res) => {
-  const leads = await Lead.find({ customerId: req.customer._id }).select('projectName jobId location').lean()
+  const leads = await Lead.find({ customerId: req.customer._id, isDeleted: { $ne: true } }).select('projectName jobId location').lean()
   const leadIds = leads.map((l) => l._id)
 
   const quotations = leadIds.length

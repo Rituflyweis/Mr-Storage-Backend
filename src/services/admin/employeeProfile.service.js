@@ -9,7 +9,7 @@ const POOrder = require('../../models/POOrder')
 const DrawingDocument = require('../../models/DrawingDocument')
 const BOMJob = require('../../models/BOMJob')
 const Building = require('../../models/Building')
-const { CLOSED_STAGES, LEAD_TEMPERATURES } = require('../../config/constants')
+const { WON_STAGES, LEAD_TEMPERATURES } = require('../../config/constants')
 const { buildDateFilter } = require('../../utils/dateRange')
 const { enrichLeadDocument } = require('../../utils/leadProjectId')
 const { businessUnitFields } = require('../../utils/businessUnit')
@@ -110,9 +110,9 @@ const buildSalesAssignedWork = async (employeeId, query = {}) => {
   const filter = { assignedSales: employeeId, ...dateFilter }
   if (bucket === 'active') {
     filter.isTerminated = { $ne: true }
-    filter.lifecycleStatus = { $nin: CLOSED_STAGES }
+    filter.lifecycleStatus = { $nin: WON_STAGES }
   } else if (bucket === 'closed') {
-    filter.lifecycleStatus = { $in: CLOSED_STAGES }
+    filter.lifecycleStatus = { $in: WON_STAGES }
   }
 
   const temperature = query.scoreState || query.temperature || query.status
@@ -273,7 +273,7 @@ const buildSalesPerformance = async (employeeId, query = {}) => {
     revenueAgg,
   ] = await Promise.all([
     Lead.countDocuments(leadBase),
-    Lead.countDocuments({ ...leadBase, lifecycleStatus: { $in: CLOSED_STAGES } }),
+    Lead.countDocuments({ ...leadBase, lifecycleStatus: { $in: WON_STAGES } }),
     FollowUp.countDocuments({ assignedTo: employeeId, ...followUpDateFilter }),
     FollowUp.countDocuments({ assignedTo: employeeId, status: 'completed', ...followUpDateFilter }),
     Quotation.countDocuments({ createdBy: employeeId, ...activityDateFilter }),

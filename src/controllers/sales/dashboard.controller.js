@@ -7,7 +7,7 @@ const Escalation = require('../../models/Escalation')
 const { success, badRequest } = require('../../utils/apiResponse')
 const asyncHandler = require('../../utils/asyncHandler')
 const { buildDateFilter } = require('../../utils/dateRange')
-const { CLOSED_STAGES } = require('../../config/constants')
+const { WON_STAGES } = require('../../config/constants')
 const {
   addDays,
   differenceInCalendarDays,
@@ -92,7 +92,7 @@ exports.getStats = asyncHandler(async (req, res) => {
     Lead.countDocuments({ assignedSales: salesId, ...dateFilter }),
     Lead.countDocuments({
       assignedSales: salesId,
-      lifecycleStatus: { $in: CLOSED_STAGES },
+      lifecycleStatus: { $in: WON_STAGES },
       ...dateFilter,
     }),
     FollowUp.countDocuments({ assignedTo: salesId, status: 'pending', ...dateFilter }),
@@ -120,7 +120,7 @@ exports.getConversionFunnel = asyncHandler(async (req, res) => {
     }),
     Lead.countDocuments({
       ...base,
-      lifecycleStatus: { $in: CLOSED_STAGES },
+      lifecycleStatus: { $in: WON_STAGES },
     }),
   ])
 

@@ -4,7 +4,7 @@ const Lead = require('../models/Lead')
 const Invoice = require('../models/Invoice')
 const ProjectBudget = require('../models/ProjectBudget')
 const { aggregateProjectExpenses } = require('../utils/projectExpenseAggregate.util')
-const { PO_PROJECT_MATCH } = require('../utils/customerPoFilter')
+const { PO_PROJECT_MATCH, getCustomerIdsWithRaisedPO } = require('../utils/customerPoFilter')
 const { buildPeriodDateFilter } = require('../utils/dateRange')
 const { isInvoiceOverdue } = require('../utils/invoiceScope')
 
@@ -65,11 +65,13 @@ exports.computeCustomerStats = async (query = {}) => {
   // startDate/endDate range still narrows everything (list does the same).
   const explicitRange = Boolean(query.startDate || query.endDate)
   const rangeFilter = explicitRange ? buildPeriodDateFilter(query, 'createdAt') : {}
-  const baseFilter = applyCustomerSourceScope({ ...rangeFilter }, query)
+  // Same rule as Admin → Customers: a customer counts once they have a project with a PO.
+  const poCustomerIds = await getCustomerIdsWithRaisedPO()
+  const baseFilter = applyCustomerSourceScope({ ...rangeFilter, _id: { $in: poCustomerIds } }, query)
   const newPeriodFilter = explicitRange
     ? rangeFilter
     : buildPeriodDateFilter({ period: query.period || 'month' }, 'createdAt')
-  const newFilter = applyCustomerSourceScope({ ...newPeriodFilter }, query)
+  const newFilter = applyCustomerSourceScope({ ...newPeriodFilter, _id: { $in: poCustomerIds } }, query)
 
   const [totalCustomers, activeCustomers, newInPeriod] = await Promise.all([
     Customer.countDocuments(baseFilter),
@@ -92,7 +94,7 @@ exports.computeCustomerStats = async (query = {}) => {
     activeCustomers,
     newCustomersThisMonth: newInPeriod,
     returningCustomers,
-    scope: 'all_customers',
+    scope: 'customers_with_po',
   }
 }
 
@@ -100,7 +102,8 @@ exports.listCustomers = async (query = {}) => {
   const dateFilter = buildPeriodDateFilter(query, 'createdAt')
   const { page = 1, limit = 20, search } = query
 
-  const filter = applyCustomerSourceScope({ ...dateFilter }, query)
+  const poCustomerIds = await getCustomerIdsWithRaisedPO()
+  const filter = applyCustomerSourceScope({ ...dateFilter, _id: { $in: poCustomerIds } }, query)
   const searchFilter = buildCustomerSearchFilter(search)
   if (searchFilter) {
     // Combine search $or with source-scope $and without clobbering either.

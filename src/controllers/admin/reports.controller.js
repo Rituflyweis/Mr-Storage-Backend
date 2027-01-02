@@ -2,7 +2,7 @@ const Lead = require('../../models/Lead')
 const Invoice = require('../../models/Invoice')
 const { success, badRequest } = require('../../utils/apiResponse')
 const asyncHandler = require('../../utils/asyncHandler')
-const { CLOSED_STAGES, LIFECYCLE_STAGES } = require('../../config/constants')
+const { WON_STAGES, LIFECYCLE_STAGES } = require('../../config/constants')
 const { appendFinancialLeadScope } = require('../../utils/financialProjectScope')
 const { endOfMonth, format, startOfMonth, subMonths } = require('date-fns')
 
@@ -39,7 +39,7 @@ const countNewLeads = (leadFilter, start, end) =>
 const countConversions = (leadFilter, start, end) =>
   Lead.countDocuments({
     ...leadFilter,
-    lifecycleStatus: { $in: CLOSED_STAGES },
+    lifecycleStatus: { $in: WON_STAGES },
     updatedAt: { $gte: start, $lte: end },
   })
 

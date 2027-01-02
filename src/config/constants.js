@@ -78,6 +78,14 @@ const CLOSED_STAGES = [
   "delivered",
 ];
 
+/**
+ * Won deals for counting and performance (Closed / Closed Won / top performer).
+ * A deal stays won after it moves on to the plant and delivery stages, so those
+ * count too. (CLOSED_STAGES alone missed every deal already released to plant.)
+ * CLOSED_STAGES itself is unchanged for the "open lead" lookups that use $nin.
+ */
+const WON_STAGES = [...new Set([...CLOSED_STAGES, ...PLANT_LIFECYCLE_STAGES])];
+
 /** Lifecycle stages that allow sales to raise a PO order */
 const PO_RAISE_ELIGIBLE_LIFECYCLE_STAGES = [
   "proposal_sent",
@@ -408,6 +416,7 @@ const CONSOLIDATED_BOM_STATUSES = [
 const PAYMENT_ITEM_STATUSES = PAYMENT_STAGE_STATUSES;
 
 module.exports = {
+  WON_STAGES,
   USER_ROLES,
   LEAD_SOURCES,
   LEAD_TEMPERATURES,

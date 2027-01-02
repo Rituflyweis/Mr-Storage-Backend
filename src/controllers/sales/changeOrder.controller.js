@@ -54,11 +54,12 @@ const loadChangeOrderForDocument = async (coId, userId) => {
   return { co, priorCOs, baseOrigVal }
 }
 
-const renderChangeOrderDocument = (co, { priorCOs, baseOrigVal, company }) =>
+const renderChangeOrderDocument = (co, { priorCOs, baseOrigVal, company, internal = false }) =>
   generateChangeOrderHtml(co, {
     company: company || co.company || 'SM',
     priorCOs,
     baseOrigVal,
+    internal,
   })
 
 // POST /change-orders/preview  — stateless math (no save)
@@ -227,6 +228,8 @@ exports.getChangeOrderDocument = asyncHandler(async (req, res) => {
     priorCOs,
     baseOrigVal,
     company: req.query.company || co.company,
+    // Staff-only economics (cost/profit/margin) on the on-screen view with ?internal=true; never in the PDF.
+    internal: req.query.internal === 'true' && req.query.format !== 'pdf',
   })
   const fileName = `CO-${String(co.coNum).padStart(3, '0')}-${(co.customer || 'change-order').replace(/[^\w.-]+/g, '_')}.pdf`
 

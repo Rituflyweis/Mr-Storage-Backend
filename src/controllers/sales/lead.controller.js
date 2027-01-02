@@ -17,7 +17,7 @@ const asyncHandler = require('../../utils/asyncHandler')
 const { buildDateFilter } = require('../../utils/dateRange')
 const { withMessageSource } = require('../../utils/messageSource')
 const leadAds = require('../../services/facebook/leadAds.service')
-const { AUDIT_ACTIONS, LIFECYCLE_STAGES, CLOSED_STAGES, LEAD_TEMPERATURES, PO_RAISE_ELIGIBLE_LIFECYCLE_STAGES, PO_STATUSES } = require('../../config/constants')
+const { AUDIT_ACTIONS, LIFECYCLE_STAGES, WON_STAGES, LEAD_TEMPERATURES, PO_RAISE_ELIGIBLE_LIFECYCLE_STAGES, PO_STATUSES } = require('../../config/constants')
 const { buildLeadCreatePayload, applyLeadUpdateFromBody, escapeRegex } = require('../../utils/leadPayload')
 const {
   applyCustomerContactUpdate,
@@ -181,7 +181,7 @@ exports.getLeadsStats = asyncHandler(async (req, res) => {
   const leadScope = { assignedSales: salesId, isDeleted: { $ne: true }, isArchived: { $ne: true } }
   const [totalLeads, leadsClosed, followUpPending, escalationsPending] = await Promise.all([
     Lead.countDocuments({ ...leadScope, ...dateFilter }),
-    Lead.countDocuments({ ...leadScope, lifecycleStatus: { $in: CLOSED_STAGES }, ...dateFilter }),
+    Lead.countDocuments({ ...leadScope, lifecycleStatus: { $in: WON_STAGES }, ...dateFilter }),
     FollowUp.countDocuments({ assignedTo: salesId, status: 'pending', ...dateFilter }),
     Escalation.countDocuments({ raisedBy: salesId, status: 'pending', ...dateFilter }),
   ])

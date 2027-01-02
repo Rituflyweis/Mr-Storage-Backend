@@ -281,13 +281,18 @@ exports.listProjectRecords = async (query = {}) => {
     }
   }
   if (query.search?.trim()) {
-    filter.invoiceNumber = { $regex: query.search.trim(), $options: 'i' }
+    filter.invoiceNumber = { $regex: escapeRegex(query.search.trim()), $options: 'i' }
   }
 
   const sortBy = query.sortBy || 'dueDate'
   const order = query.sortOrder === 'asc' ? 1 : -1
+  // Ties (and any invoice still missing a due date) fall back to newest first.
   const sort =
-    sortBy === 'amount' ? { totalAmount: order } : sortBy === 'date' ? { date: order } : { dueDate: order }
+    sortBy === 'amount'
+      ? { totalAmount: order, createdAt: -1 }
+      : sortBy === 'date'
+        ? { date: order, createdAt: -1 }
+        : { dueDate: order, date: -1, createdAt: -1 }
 
   const [rows, total] = await Promise.all([
     Invoice.find(filter)

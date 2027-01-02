@@ -42,6 +42,7 @@ const normalizeChangeOrderForDocument = (co = {}) => ({
  * @param {object|string} [opts.company] company info override/key
  * @param {Array}  [opts.priorCOs] prior COs on the same parent (coNum <= this one), ascending
  * @param {number} [opts.baseOrigVal] base quote original value (before any COs)
+ * @param {boolean} [opts.internal] show cost / profit / margin (staff view only; never on the customer copy or PDF)
  */
 const generateChangeOrderHtml = (co = {}, opts = {}) => {
   co = normalizeChangeOrderForDocument(co);
@@ -67,9 +68,10 @@ const generateChangeOrderHtml = (co = {}, opts = {}) => {
   const profit = co.profit != null ? Number(co.profit) : null;
   const margin = co.margin != null ? Number(co.margin) : null;
   const showEconomics =
-    (cost != null && cost !== 0) ||
+    opts.internal === true &&
+    ((cost != null && cost !== 0) ||
     (profit != null && profit !== 0) ||
-    (margin != null && margin !== 0);
+    (margin != null && margin !== 0));
 
   const css = [
     "*{box-sizing:border-box;margin:0;padding:0;}",

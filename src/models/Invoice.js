@@ -295,7 +295,14 @@ InvoiceSchema.index({ invoiceType: 1, 'payableWorkflow.status': 1 })
 InvoiceSchema.index({ 'payableWorkflow.shipperRequestId': 1 }, { sparse: true })
 InvoiceSchema.index({ 'payableWorkflow.freightBidId': 1 }, { sparse: true })
 
+// Customer invoices without payment terms get the form's default (15 days, which the
+// invoice document already shows), so every invoice has a due date and sorts correctly.
+const DEFAULT_CUSTOMER_DAYS_TO_PAY = 15
+
 InvoiceSchema.pre('save', function setDueDate(next) {
+  if ((this.invoiceType || 'customer') === 'customer' && (this.daysToPay == null || Number.isNaN(Number(this.daysToPay)))) {
+    this.daysToPay = DEFAULT_CUSTOMER_DAYS_TO_PAY
+  }
   this.dueDate = computeInvoiceDueDate(this.date, this.daysToPay)
   next()
 })

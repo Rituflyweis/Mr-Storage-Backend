@@ -21,7 +21,7 @@ const DailyProductionLog = require('../../models/DailyProductionLog')
 const User = require('../../models/User')
 const Message = require('../../models/Message')
 const {
-  CLOSED_STAGES,
+  WON_STAGES,
   SALES_LIFECYCLE_STAGES,
   BUSINESS_UNIT_LABELS,
 } = require('../../config/constants')
@@ -47,7 +47,7 @@ const FUNNEL_STAGES = [
   { key: 'contacted', label: 'Contacted', statuses: ['requirements_gathered'] },
   { key: 'proposalSent', label: 'Proposal Sent', statuses: ['proposal_sent'] },
   { key: 'negotiation', label: 'Negotiation', statuses: ['negotiation'] },
-  { key: 'closedWon', label: 'Closed Won', statuses: CLOSED_STAGES },
+  { key: 'closedWon', label: 'Closed Won', statuses: WON_STAGES },
 ]
 
 const KANBAN_COLUMNS = [
@@ -549,7 +549,7 @@ exports.getLeadConversion = async (query = {}) => {
     { key: 'contacted', label: 'Contacted', statuses: ['requirements_gathered'] },
     { key: 'proposalSent', label: 'Proposal sent', statuses: ['proposal_sent'] },
     { key: 'negotiation', label: 'Negotiation', statuses: ['negotiation'] },
-    { key: 'closedWon', label: 'Closed win', statuses: CLOSED_STAGES },
+    { key: 'closedWon', label: 'Closed win', statuses: WON_STAGES },
     { key: 'closedLost', label: 'Closed lost', statuses: [] },
   ]
 
@@ -576,7 +576,7 @@ exports.getTonnageSold = async (query = {}) => {
     {
       $match: {
         ...dateFilter,
-        lifecycleStatus: { $in: CLOSED_STAGES },
+        lifecycleStatus: { $in: WON_STAGES },
       },
     },
     {
@@ -723,7 +723,7 @@ exports.getRecentClosedDeals = async (query = {}, limit = 10) => {
   weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7))
   weekStart.setHours(0, 0, 0, 0)
 
-  const deals = await Lead.find({ lifecycleStatus: { $in: CLOSED_STAGES } })
+  const deals = await Lead.find({ lifecycleStatus: { $in: WON_STAGES } })
     .sort({ updatedAt: -1 })
     .limit(cap)
     .select('projectName quoteValue updatedAt assignedSales lifecycleStatus customerId jobId')
@@ -732,7 +732,7 @@ exports.getRecentClosedDeals = async (query = {}, limit = 10) => {
     .lean()
 
   const weekDeals = await Lead.find({
-    lifecycleStatus: { $in: CLOSED_STAGES },
+    lifecycleStatus: { $in: WON_STAGES },
     updatedAt: { $gte: weekStart },
   })
     .select('quoteValue')
@@ -770,7 +770,7 @@ exports.getSalesActivity = async (query = {}, limit = 15) => {
       .lean()
       .catch(() => []),
     Lead.find({
-      lifecycleStatus: { $in: CLOSED_STAGES },
+      lifecycleStatus: { $in: WON_STAGES },
       ...buildPeriodDateFilter(resolvePeriodQuery(query), 'updatedAt'),
     })
       .sort({ updatedAt: -1 })
@@ -823,7 +823,7 @@ exports.getTopPerformers = async (query = {}, limit = 10) => {
         Lead.find({
           ...dateFilter,
           assignedSales: u._id,
-          lifecycleStatus: { $in: CLOSED_STAGES },
+          lifecycleStatus: { $in: WON_STAGES },
         })
           .select('quoteValue')
           .lean(),
@@ -903,7 +903,7 @@ exports.getTaxByBuildingType = async (query = {}) => {
     {
       $match: {
         ...dateFilter,
-        lifecycleStatus: { $in: CLOSED_STAGES },
+        lifecycleStatus: { $in: WON_STAGES },
       },
     },
     {
@@ -1079,7 +1079,7 @@ exports.getBusinessHighlights = async (query = {}) => {
     {
       $match: {
         ...dateFilter,
-        lifecycleStatus: { $in: CLOSED_STAGES },
+        lifecycleStatus: { $in: WON_STAGES },
         customerId: { $ne: null },
       },
     },

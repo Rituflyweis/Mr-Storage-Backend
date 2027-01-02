@@ -15,6 +15,21 @@ const inferBaseRole = (role) => {
 }
 
 /**
+ * Suggested login panel for a custom role from its permission toggles, so the role
+ * editor can pre-select the panel (the admin can still change it).
+ */
+const suggestBaseRoleFromPermissions = (permissions = {}) => {
+  const can = (area) => Boolean(permissions?.[area]?.view)
+  if (can('construction') && !can('leads')) return 'construction'
+  if (can('plant') && !can('leads')) return 'plant'
+  if ((can('financials') || can('invoices')) && !can('leads') && !can('plant') && !can('construction')) return 'account'
+  if (can('leads') || can('customers')) return 'sales'
+  if (can('construction')) return 'construction'
+  if (can('plant')) return 'plant'
+  return 'sales'
+}
+
+/**
  * Resolve the role sent by the employee form. Accepts:
  *   role: 'sales' | 'plant' | ...          → panel role, clears roleRef
  *   role: 'custom:<roleId>'                → custom role
@@ -60,4 +75,5 @@ const attachRoleDisplay = async (users) => {
   })
 }
 
-module.exports = { PANEL_ROLES, CUSTOM_PREFIX, inferBaseRole, resolveEmployeeRole, attachRoleDisplay }
+module.exports = {
+  suggestBaseRoleFromPermissions, PANEL_ROLES, CUSTOM_PREFIX, inferBaseRole, resolveEmployeeRole, attachRoleDisplay }

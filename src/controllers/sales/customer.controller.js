@@ -36,7 +36,9 @@ const {
 } = require("../../utils/businessUnit");
 const {
   SALES_ASSIGNED_LEAD_MATCH,
+  PO_PROJECT_MATCH,
   getSalesPortfolioCustomerIds,
+  getSalesCustomerIdsWithRaisedPO,
 } = require("../../utils/customerPoFilter");
 const { applyCustomerSourceScope } = require("../../utils/customerImportScope");
 const { startOfMonth, endOfMonth } = require("date-fns");
@@ -73,9 +75,10 @@ exports.getCustomerStats = asyncHandler(async (req, res) => {
   const monthStart = startOfMonth(now);
   const monthEnd = endOfMonth(now);
 
-  const visibleCustomerIds = await getSalesVisibleCustomerIds(salesId);
+  // Same rule as Admin → Customers: the rep's customers that have a project with a PO.
+  const poCustomerIds = await getSalesCustomerIdsWithRaisedPO(salesId);
   const scopeBase = applyCustomerSourceScope(
-    { _id: { $in: visibleCustomerIds } },
+    { _id: { $in: poCustomerIds } },
     req.query,
   );
 
@@ -87,7 +90,7 @@ exports.getCustomerStats = asyncHandler(async (req, res) => {
       createdAt: { $gte: monthStart, $lte: monthEnd },
     }),
     Lead.aggregate([
-      { $match: { assignedSales: salesId, ...SALES_ASSIGNED_LEAD_MATCH } },
+      { $match: { assignedSales: salesId, ...PO_PROJECT_MATCH } },
       { $group: { _id: "$customerId", count: { $sum: 1 } } },
       { $match: { count: { $gt: 1 } } },
       {
@@ -108,7 +111,7 @@ exports.getCustomerStats = asyncHandler(async (req, res) => {
 
   return success(res, {
     // Sales → Customers is the signed-in rep's own customers (customers on their leads).
-    scope: "my_customers",
+    scope: "my_customers_with_po",
     total,
     active,
     newThisMonth,
@@ -121,10 +124,10 @@ exports.getCustomers = asyncHandler(async (req, res) => {
   const parsedPage = Math.max(parseInt(page, 10) || 1, 1);
   const parsedLimit = Math.max(parseInt(limit, 10) || 20, 1);
 
-  const visibleCustomerIds = await getSalesVisibleCustomerIds(req.user._id);
+  const poCustomerIds = await getSalesCustomerIdsWithRaisedPO(req.user._id);
 
   const filter = applyCustomerSourceScope(
-    { _id: { $in: visibleCustomerIds } },
+    { _id: { $in: poCustomerIds } },
     req.query,
   );
   const textSearch = buildCustomerTextSearch(search);

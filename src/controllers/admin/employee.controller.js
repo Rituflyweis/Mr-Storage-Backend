@@ -46,7 +46,7 @@ const { success, created, notFound, badRequest, forbidden } = require('../../uti
 const asyncHandler = require('../../utils/asyncHandler')
 const { resolveEmployeeRole, attachRoleDisplay } = require('../../utils/customRole.util')
 const { buildDateFilter } = require('../../utils/dateRange')
-const { AUDIT_ACTIONS, CLOSED_STAGES } = require('../../config/constants')
+const { AUDIT_ACTIONS, WON_STAGES } = require('../../config/constants')
 const { enrichLeadDocument } = require('../../utils/leadProjectId')
 const { formatLog, getEmployeesAuditLog } = require('../../services/auditActivity.service')
 const { buildEmployeeProfile } = require('../../services/admin/employeeProfile.service')
@@ -103,13 +103,13 @@ exports.getStats = asyncHandler(async (req, res) => {
       { $group: { _id: '$role', count: { $sum: 1 } } },
     ]),
     Lead.aggregate([
-      { $match: { assignedSales: { $ne: null }, lifecycleStatus: { $in: CLOSED_STAGES } } },
+      { $match: { assignedSales: { $ne: null }, lifecycleStatus: { $in: WON_STAGES } } },
       { $group: { _id: '$assignedSales', closedLeads: { $sum: 1 } } },
       { $sort: { closedLeads: -1 } },
       { $limit: 1 },
       { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'employee' } },
       { $unwind: '$employee' },
-      { $project: { _id: 0, employeeId: '$employee._id', name: '$employee.name', closedLeads: 1 } },
+      { $project: { _id: 0, employeeId: '$employee._id', name: '$employee.name', closedLeads: 1, leadsCount: '$closedLeads' } },
     ]),
   ])
 
@@ -134,7 +134,7 @@ exports.getPerformance = asyncHandler(async (req, res) => {
     employees.map(async (emp) => {
       const [totalLeads, closedLeads, revenueAgg] = await Promise.all([
         Lead.countDocuments({ assignedSales: emp._id }),
-        Lead.countDocuments({ assignedSales: emp._id, lifecycleStatus: { $in: CLOSED_STAGES } }),
+        Lead.countDocuments({ assignedSales: emp._id, lifecycleStatus: { $in: WON_STAGES } }),
         Invoice.aggregate([
           { $lookup: { from: 'leads', localField: 'leadId', foreignField: '_id', as: 'lead' } },
           { $unwind: '$lead' },
@@ -354,7 +354,7 @@ const getSalesDetail = async (employee) => {
   const closedLeads = []
   for (const lead of assignedLeads) {
     const row = mapEmployeeLeadRow(lead)
-    if (CLOSED_STAGES.includes(lead.lifecycleStatus)) closedLeads.push(row)
+    if (WON_STAGES.includes(lead.lifecycleStatus)) closedLeads.push(row)
     else if (!lead.isTerminated) activeLeads.push(row)
   }
 

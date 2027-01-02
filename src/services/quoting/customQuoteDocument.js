@@ -43,7 +43,7 @@ const generateCustomQuoteHtml = (cq = {}, opts = {}) => {
   const freight = c.freightSell;
   const labor = c.laborSell;
   const sell = c.sell;
-  const profPct = c.profPct;
+  // Margin is internal: it is already spread into the line prices above and never printed.
 
   const cust = cq.customer || "Customer";
   const loc = cq.location || "TBD";
@@ -86,11 +86,11 @@ const generateCustomQuoteHtml = (cq = {}, opts = {}) => {
     <div class="q-price-box">
       <div class="q-price-label">Total Project Investment</div>
       <div class="q-price-val">${money(sell)}</div>
-      <div class="q-price-sf">Freight included · ${profPct}% margin</div>
+      ${freight > 0 ? '<div class="q-price-sf">Freight included</div>' : ''}
     </div>
     <div class="q-two-col">
       <div class="q-section">
-        <div class="q-section-title">Pricing Summary (Sell values)</div>
+        <div class="q-section-title">Pricing Summary</div>
         <div class="q-breakdown"><table>
           ${mat > 0 ? `<tr class="q-sub-row"><td>Material</td><td style="text-align:right">${money(mat)}</td></tr>` : ""}
           ${freight > 0 ? `<tr class="q-sub-row"><td>Freight</td><td style="text-align:right">${money(freight)}</td></tr>` : ""}

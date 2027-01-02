@@ -3,7 +3,7 @@ const Role = require('../../models/Role')
 const User = require('../../models/User')
 const asyncHandler = require('../../utils/asyncHandler')
 const { success, created, notFound, badRequest } = require('../../utils/apiResponse')
-const { PANEL_ROLES, inferBaseRole } = require('../../utils/customRole.util')
+const { PANEL_ROLES, inferBaseRole, suggestBaseRoleFromPermissions } = require('../../utils/customRole.util')
 
 exports.listRoles = asyncHandler(async (req, res) => {
   const roles = await Role.find().sort({ createdAt: -1 }).lean()
@@ -15,7 +15,7 @@ exports.listRoles = asyncHandler(async (req, res) => {
       const granted = Object.values(role.permissions || {}).reduce((acc, perm) => {
         return acc + Object.values(perm).filter(Boolean).length
       }, 0)
-      return { ...role, baseRole: inferBaseRole(role), userCount, grantedPermissions: granted, totalPermissions }
+      return { ...role, baseRole: inferBaseRole(role), suggestedBaseRole: suggestBaseRoleFromPermissions(role.permissions), userCount, grantedPermissions: granted, totalPermissions }
     })
   )
 
@@ -47,7 +47,7 @@ exports.createRole = asyncHandler(async (req, res) => {
     name: name.trim(),
     description: description || '',
     color: color || 'blue',
-    baseRole: baseRole || inferBaseRole({ name, description }),
+    baseRole: baseRole || (permissions ? suggestBaseRoleFromPermissions(permissions) : inferBaseRole({ name, description })),
     permissions: perms,
     createdBy: req.user._id,
   })
@@ -63,7 +63,7 @@ exports.getRole = asyncHandler(async (req, res) => {
     .select('name email role isActive')
     .lean()
 
-  return success(res, { role: { ...role, baseRole: inferBaseRole(role) }, users, userCount: users.length })
+  return success(res, { role: { ...role, baseRole: inferBaseRole(role), suggestedBaseRole: suggestBaseRoleFromPermissions(role.permissions) }, users, userCount: users.length })
 })
 
 exports.updateRole = asyncHandler(async (req, res) => {

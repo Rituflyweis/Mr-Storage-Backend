@@ -61,7 +61,7 @@ app.use(require('./src/middleware/auditMutation'))
 // }))
 
 // ── Health check ──────────────────────────────────────────────────────────────
-app.get('/health', (req, res) => res.json({ status: 'ok', env: NODE_ENV }))
+app.get('/health', (req, res) => res.json({ status: 'ok', env: NODE_ENV, build: 'crm-fixes-2027-01-02' }))
 
 // ── Routes ────────────────────────────────────────────────────────────────────
 app.use('/api/auth',           require('./src/routes/auth.routes'))
