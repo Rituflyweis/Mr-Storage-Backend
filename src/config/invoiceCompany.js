@@ -31,6 +31,17 @@ const parseAddressLines = (raw) => {
 
 const INVOICE_BRANDS = ['SBD', 'SM']
 
+const DEFAULT_SBD_LOGO_URL =
+  'https://mr-storage-uploads-2026.s3.us-east-2.amazonaws.com/logos/steel-building-depot-blue-just-text.jpg'
+
+const isPlaceholderLogoUrl = (url) => {
+  const raw = String(url || '').trim()
+  return !raw || /^https?:\/\/example\.com\//i.test(raw)
+}
+
+const resolveSbdLogoUrl = (url) =>
+  isPlaceholderLogoUrl(url) ? DEFAULT_SBD_LOGO_URL : String(url).trim()
+
 const normalizeInvoiceBrand = (value) => {
   const raw = String(value || '').trim().toLowerCase().replace(/[\s_-]+/g, '')
   if (raw === 'sm' || raw === 'storagematerials' || raw === 'storagematerial' || raw === 'storage') return 'SM'
@@ -50,7 +61,7 @@ const getInvoiceCompany = (brand) => {
     addressLines: parseAddressLines(INVOICE_COMPANY_ADDRESS),
     email: INVOICE_COMPANY_EMAIL || 'info@steelbuildingdepot.com',
     website: INVOICE_COMPANY_WEBSITE || 'www.steelbuildingdepot.com',
-    logoUrl: INVOICE_LOGO_URL || '',
+    logoUrl: resolveSbdLogoUrl(INVOICE_LOGO_URL),
   }
   if (key === 'SBD') return sbd
   return {
