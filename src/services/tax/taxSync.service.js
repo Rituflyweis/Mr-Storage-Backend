@@ -1,6 +1,7 @@
 const Tax = require('../../models/Tax')
 const TaxComplianceSettings = require('../../models/TaxComplianceSettings')
 const Invoice = require('../../models/Invoice')
+const { computeChargedInvoiceTotals } = require('../../utils/invoiceTotals.util')
 const { getActiveTaxProvider, isAvalaraConfigured } = require('../../config/taxEngine')
 const returnsClient = require('../avalara/returnsGraphqlClient')
 const User = require('../../models/User')
@@ -21,23 +22,22 @@ const backfillInvoiceAvalaraTaxFields = async () => {
   const cursor = Invoice.find({
     'avalara.documentStatus': 'Committed',
     'avalara.totalTaxable': { $gt: 0 },
-  }).select('_id tax taxableSales taxCollected avalara')
+  }).select('_id tax taxableSales taxCollected avalara status subtotal markupTotal discount totalAmount lineItems.taxAmount')
 
   let updated = 0
   for await (const inv of cursor) {
     const taxable = round2(inv.avalara?.totalTaxable)
     const tax = round2(inv.avalara?.totalTax ?? inv.tax)
     if (taxable <= 0 && tax <= 0) continue
-    await Invoice.updateOne(
-      { _id: inv._id },
-      {
-        $set: {
-          taxableSales: taxable > 0 ? taxable : inv.taxableSales,
-          taxCollected: tax > 0 ? tax : inv.taxCollected,
-          tax: tax > 0 ? tax : inv.tax,
-        },
-      }
-    )
+    const $set = {
+      taxableSales: taxable > 0 ? taxable : inv.taxableSales,
+      taxCollected: tax > 0 ? tax : inv.taxCollected,
+      tax: tax > 0 ? tax : inv.tax,
+    }
+    // updateOne skips the Invoice save hook, so keep the total in step with the tax here too.
+    const { totalAmount } = computeChargedInvoiceTotals({ ...inv.toObject(), tax: $set.tax })
+    if (inv.status !== 'paid' && Number(totalAmount) !== Number(inv.totalAmount)) $set.totalAmount = totalAmount
+    await Invoice.updateOne({ _id: inv._id }, { $set })
     updated += 1
   }
   return updated
